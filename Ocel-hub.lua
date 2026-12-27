@@ -703,46 +703,56 @@ local function updateIconBillboard(char, show, iconId)
     bb:FindFirstChildOfClass("ImageLabel").Image = iconId
 end
 
--- World / Loot / Bots / Sleepers Scanner (throttled)
+-- World / Loot / Bots / Sleepers Scanner (event-driven, no periodic GetDescendants freeze)
 local WorldTargets = { Bots = {}, Sleepers = {}, Loot = {} }
-task.spawn(function()
-    while task.wait(1.2) do
-        local bots, sleepers, loot = {}, {}, {}
-        for _, inst in ipairs(Workspace:GetDescendants()) do
-            if inst:IsA("Model") and not Players:GetPlayerFromCharacter(inst) then
-                local n = inst.Name:lower()
-                local hum = inst:FindFirstChildOfClass("Humanoid")
-                local root = inst:FindFirstChild("HumanoidRootPart") or inst.PrimaryPart
-                if hum and root and hum.Health > 0 then
-                    if n:find("sleeper") or inst:GetAttribute("Sleeper") then
-                        table.insert(sleepers, inst)
-                    else
-                        table.insert(bots, inst)
-                    end
-                elseif Config.ESP.Loot then
-                    local cat = nil
-                    if Config.ESP.LootFilters.Airdrop and (n:find("supplydrop") or n:find("airdrop")) then
-                        cat = "Airdrop"
-                    elseif Config.ESP.LootFilters.Crate and (n:find("crate") or n:find("military") or n:find("elite")) then
-                        cat = "Crate"
-                    elseif Config.ESP.LootFilters.Backpack and (n:find("backpack") or n:find("loot") or n:find("stash")) then
-                        cat = "Loot"
-                    elseif Config.ESP.LootFilters.Ore and (n:find("ore") or n:find("sulfur") or n:find("metal") or n:find("stone")) then
-                        cat = "Ore"
-                    end
-                    if cat then
-                        local posPart = inst.PrimaryPart or inst:FindFirstChildWhichIsA("BasePart")
-                        if posPart then
-                            table.insert(loot, { Model = inst, Part = posPart, Category = cat })
-                        end
-                    end
-                end
+
+local function classifyWorldModel(inst)
+    if not inst:IsA("Model") or Players:GetPlayerFromCharacter(inst) then return end
+    local n = inst.Name:lower()
+    local hum = inst:FindFirstChildOfClass("Humanoid")
+    local root = inst:FindFirstChild("HumanoidRootPart") or inst.PrimaryPart
+    if hum and root and hum.Health > 0 then
+        if n:find("sleeper") or inst:GetAttribute("Sleeper") then
+            WorldTargets.Sleepers[inst] = inst
+        else
+            WorldTargets.Bots[inst] = inst
+        end
+    else
+        local cat = nil
+        if n:find("supplydrop") or n:find("airdrop") then
+            cat = "Airdrop"
+        elseif n:find("crate") or n:find("military") or n:find("elite") then
+            cat = "Crate"
+        elseif n:find("backpack") or n:find("loot") or n:find("stash") then
+            cat = "Loot"
+        elseif n:find("ore") or n:find("sulfur") or n:find("metal") or n:find("stone") then
+            cat = "Ore"
+        end
+        if cat then
+            local posPart = inst.PrimaryPart or inst:FindFirstChildWhichIsA("BasePart")
+            if posPart then
+                WorldTargets.Loot[inst] = { Model = inst, Part = posPart, Category = cat }
             end
         end
-        WorldTargets.Bots = bots
-        WorldTargets.Sleepers = sleepers
-        WorldTargets.Loot = loot
     end
+end
+
+task.spawn(function()
+    local children = Workspace:GetChildren()
+    for i, child in ipairs(children) do
+        classifyWorldModel(child)
+        if i % 50 == 0 then task.wait() end
+    end
+end)
+
+Workspace.ChildAdded:Connect(function(child)
+    task.defer(classifyWorldModel, child)
+end)
+
+Workspace.ChildRemoved:Connect(function(child)
+    WorldTargets.Bots[child] = nil
+    WorldTargets.Sleepers[child] = nil
+    WorldTargets.Loot[child] = nil
 end)
 
 -- Aimbot Target Finder
@@ -890,7 +900,7 @@ task.spawn(function()
     for _, t in pairs(WorldESPCache) do t.Visible = false end
     if Config.ESP.Enabled then
         if Config.ESP.Bots then
-            for _, bot in ipairs(WorldTargets.Bots) do
+            for _, bot in pairs(WorldTargets.Bots) do
                 local root = bot:FindFirstChild("HumanoidRootPart") or bot.PrimaryPart
                 if root then
                     local dist = (root.Position - Camera.CFrame.Position).Magnitude
@@ -907,7 +917,7 @@ task.spawn(function()
             end
         end
         if Config.ESP.Sleepers then
-            for _, slp in ipairs(WorldTargets.Sleepers) do
+            for _, slp in pairs(WorldTargets.Sleepers) do
                 local root = slp:FindFirstChild("HumanoidRootPart") or slp.PrimaryPart
                 if root then
                     local dist = (root.Position - Camera.CFrame.Position).Magnitude
@@ -924,8 +934,8 @@ task.spawn(function()
             end
         end
         if Config.ESP.Loot then
-            for _, item in ipairs(WorldTargets.Loot) do
-                if item.Part and item.Part.Parent then
+            for _, item in pairs(WorldTargets.Loot) do
+                if Config.ESP.LootFilters[item.Category] and item.Part and item.Part.Parent then
                     local dist = (item.Part.Position - Camera.CFrame.Position).Magnitude
                     local pos, onScreen = Camera:WorldToViewportPoint(item.Part.Position)
                     if onScreen and pos.Z > 0.1 and dist <= Config.ESP.LootDistance then
@@ -1208,7 +1218,7 @@ RunService.RenderStepped:Connect(function()
     for _, t in pairs(WorldESPCache) do t.Visible = false end
     if Config.ESP.Enabled then
         if Config.ESP.Bots then
-            for _, bot in ipairs(WorldTargets.Bots) do
+            for _, bot in pairs(WorldTargets.Bots) do
                 local root = bot:FindFirstChild("HumanoidRootPart") or bot.PrimaryPart
                 if root then
                     local dist = (root.Position - Camera.CFrame.Position).Magnitude
@@ -1225,7 +1235,7 @@ RunService.RenderStepped:Connect(function()
             end
         end
         if Config.ESP.Sleepers then
-            for _, slp in ipairs(WorldTargets.Sleepers) do
+            for _, slp in pairs(WorldTargets.Sleepers) do
                 local root = slp:FindFirstChild("HumanoidRootPart") or slp.PrimaryPart
                 if root then
                     local dist = (root.Position - Camera.CFrame.Position).Magnitude
@@ -1242,8 +1252,8 @@ RunService.RenderStepped:Connect(function()
             end
         end
         if Config.ESP.Loot then
-            for _, item in ipairs(WorldTargets.Loot) do
-                if item.Part and item.Part.Parent then
+            for _, item in pairs(WorldTargets.Loot) do
+                if Config.ESP.LootFilters[item.Category] and item.Part and item.Part.Parent then
                     local dist = (item.Part.Position - Camera.CFrame.Position).Magnitude
                     local pos, onScreen = Camera:WorldToViewportPoint(item.Part.Position)
                     if onScreen and pos.Z > 0.1 and dist <= Config.ESP.LootDistance then
