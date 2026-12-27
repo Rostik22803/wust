@@ -20,6 +20,10 @@ local cfg = {
 	body_chams = false,
 	hand_chams = true,
 	weapon_chams = true,
+	body_color = "Cyan",
+	hand_color = "Orange",
+	weapon_color = "Mint",
+	tracer_color = "Cyan",
 	bullet_tracer = true,
 	silent_aim = true,
 	no_spread = true,
@@ -460,17 +464,11 @@ add_toggle(pages[3], 288, "Bullet Tracer", "bullet_tracer")
 add_toggle(pages[4], 0, "Body Chams", "body_chams")
 add_toggle(pages[4], 38, "Hands Chams", "hand_chams")
 add_toggle(pages[4], 76, "Weapon Chams", "weapon_chams")
-new("TextLabel", {
-	Size = UDim2.new(1, 0, 0, 44),
-	Position = UDim2.fromOffset(6, 126),
-	BackgroundTransparency = 1,
-	Font = F_MED,
-	TextSize = 11,
-	TextColor3 = C.muted,
-	TextXAlignment = Enum.TextXAlignment.Left,
-	TextWrapped = true,
-	Text = "hands = orange · body = cyan · own weapon = mint\nenemy chams follow the real Wust bodies",
-}, pages[4])
+local COLOR_LIST = { "Orange", "Mint", "Cyan", "Red", "Purple", "Yellow", "White" }
+add_cycle(pages[4], 114, "Body Color", "body_color", COLOR_LIST)
+add_cycle(pages[4], 152, "Hands Color", "hand_color", COLOR_LIST)
+add_cycle(pages[4], 190, "Weapon Color", "weapon_color", COLOR_LIST)
+add_cycle(pages[4], 228, "Tracer Color", "tracer_color", COLOR_LIST)
 
 -- collapsed floating button + drag logic
 local float = new("TextButton", {
@@ -499,15 +497,16 @@ float.Activated:Connect(function()
 	main.Visible = true
 end)
 
-local drag = { active = false, target = nil, start = Vector2.zero, accum = Vector2.zero }
+local drag = { active = false, target = nil, start = Vector2.zero, input_start = Vector2.zero }
 local function bind_drag(handle)
+	handle.Active = true
 	handle.InputBegan:Connect(function(inp)
 		if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
 			local t = main.Visible and main or float
 			drag.active = true
 			drag.target = t
 			drag.start = Vector2.new(t.Position.X.Offset, t.Position.Y.Offset)
-			drag.accum = Vector2.zero
+			drag.input_start = Vector2.new(inp.Position.X, inp.Position.Y)
 		end
 	end)
 end
@@ -519,9 +518,9 @@ UserInputService.InputChanged:Connect(function(inp)
 	local is_mouse = (inp.UserInputType == Enum.UserInputType.MouseMovement)
 	if is_touch or is_mouse then
 		if drag.active and drag.target then
-			drag.accum = drag.accum + inp.Delta
+			local delta = Vector2.new(inp.Position.X, inp.Position.Y) - drag.input_start
 			local t = drag.target
-			t.Position = UDim2.fromOffset(drag.start.X + drag.accum.X, drag.start.Y + drag.accum.Y)
+			t.Position = UDim2.fromOffset(drag.start.X + delta.X, drag.start.Y + delta.Y)
 			if t == main then
 				float.Position = t.Position
 			else
@@ -1199,10 +1198,16 @@ end
 -- chams (enemy hands, optional body, own weapon / viewmodel)
 -- ============================================================
 local hl = {}
+local COLOR_PRESETS = {
+	Orange = Color3.fromRGB(255, 145, 40),
+	Mint = Color3.fromRGB(38, 224, 164),
+	Cyan = Color3.fromRGB(80, 170, 255),
+	Red = Color3.fromRGB(255, 80, 80),
+	Purple = Color3.fromRGB(180, 100, 255),
+	Yellow = Color3.fromRGB(255, 220, 70),
+	White = Color3.fromRGB(255, 255, 255),
+}
 local CHAM_COLORS = {
-	body = Color3.fromRGB(80, 170, 255),
-	hand = Color3.fromRGB(255, 145, 40),
-	weapon = Color3.fromRGB(38, 224, 164),
 	outline = Color3.fromRGB(255, 255, 255),
 }
 local ARM_NAMES = {
@@ -1285,13 +1290,17 @@ local function cham_pass(list)
 	end
 	local bodies_folder = Workspace:FindFirstChild("WustBodies")
 
+	local body_col = COLOR_PRESETS[cfg.body_color] or COLOR_PRESETS.Cyan
+	local hand_col = COLOR_PRESETS[cfg.hand_color] or COLOR_PRESETS.Orange
+	local weapon_col = COLOR_PRESETS[cfg.weapon_color] or COLOR_PRESETS.Mint
+
 	-- enemies: hands (+ optional full body) on the real Wust bodies
 	if cfg.body_chams or cfg.hand_chams then
 		for _, t in ipairs(list) do
 			if cfg.body_chams then
 				for _, d in ipairs(t.char:GetDescendants()) do
 					if d:IsA("BasePart") and not part_in_extra(d) then
-						want_part(d, CHAM_COLORS.body)
+						want_part(d, body_col)
 					end
 				end
 			end
@@ -1299,7 +1308,7 @@ local function cham_pass(list)
 				for _, name in ipairs({ "LeftHand", "RightHand", "Left Arm", "Right Arm" }) do
 					local p = t.char:FindFirstChild(name)
 					if p and p:IsA("BasePart") then
-						want_part(p, CHAM_COLORS.hand)
+						want_part(p, hand_col)
 					end
 				end
 			end
@@ -1314,7 +1323,7 @@ local function cham_pass(list)
 			if own then
 				for _, d in ipairs(own:GetDescendants()) do
 					if seen_part(d) and is_arm_part(d) and not part_in_extra(d) then
-						want_part(d, CHAM_COLORS.hand)
+						want_part(d, hand_col)
 					end
 				end
 			end
@@ -1323,7 +1332,7 @@ local function cham_pass(list)
 		if ch then
 			for _, d in ipairs(ch:GetDescendants()) do
 				if seen_part(d) and is_arm_part(d) and not part_in_extra(d) then
-					want_part(d, CHAM_COLORS.hand)
+					want_part(d, hand_col)
 				end
 			end
 		end
@@ -1337,10 +1346,10 @@ local function cham_pass(list)
 			if seen_part(d, true) and cam_owned(d) and (d.Position - cpos).Magnitude < 16 then
 				if is_arm_part(d) then
 					if cfg.hand_chams then
-						want_part(d, CHAM_COLORS.hand)
+						want_part(d, hand_col)
 					end
 				elseif cfg.weapon_chams then
-					want_part(d, CHAM_COLORS.weapon)
+					want_part(d, weapon_col)
 				end
 			end
 		end
@@ -1352,7 +1361,7 @@ local function cham_pass(list)
 				if not string.match(n, "^RobloxBody_") and not string.match(n, "^WustBody_") then
 					for _, d in ipairs(m:GetDescendants()) do
 						if seen_part(d, true) and (d.Position - cpos).Magnitude < 14 then
-							want_part(d, CHAM_COLORS.weapon)
+							want_part(d, weapon_col)
 						end
 					end
 				end
@@ -1365,7 +1374,7 @@ local function cham_pass(list)
 			if tool then
 				for _, d in ipairs(tool:GetDescendants()) do
 					if d:IsA("BasePart") then
-						want_part(d, CHAM_COLORS.weapon)
+						want_part(d, weapon_col)
 					end
 				end
 			end
@@ -1450,7 +1459,7 @@ local function spawn_tracer(dir)
 	beam.CanTouch = false
 	beam.CastShadow = false
 	beam.Material = Enum.Material.Neon
-	beam.Color = C.accent
+	beam.Color = COLOR_PRESETS[cfg.tracer_color] or C.accent
 	beam.Transparency = 0.1
 	beam.Size = Vector3.new(0.08, 0.08, dist)
 	beam.CFrame = CFrame.lookAt(origin, end_pos) * CFrame.new(0, 0, -dist * 0.5)
@@ -1540,8 +1549,7 @@ do
 							local changed, saw, saw_origin, shot_dir = rewrite_args(args)
 							if saw then
 								local rem_flag = is_shot_remote(self)
-								local is_shot = (rem_flag == true) or (rem_flag == nil and saw_origin)
-								if is_shot then
+								if rem_flag == true then
 									last_fire = os.clock()
 									if cfg.bullet_tracer and shot_dir then
 										task.defer(spawn_tracer, shot_dir)
