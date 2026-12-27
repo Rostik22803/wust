@@ -23,8 +23,14 @@ local cfg = {
 	silent_aim = true,
 	no_spread = true,
 	no_recoil = true,
+	cam_aim = false,
+	predict = true,
+	bullet_speed = 350,
+	pred_strength = 100,
+	cam_smooth = 16,
 	wall_check = false,
 	team_check = false,
+	sleepers = true,
 	hit_part = "Head",
 	fov = 160,
 }
@@ -32,7 +38,7 @@ local cfg = {
 -- shared state
 local cam = Workspace.CurrentCamera
 local targets = {}
-local aim_target, aim_dir, aim_origin, aim_screen = nil, nil, nil, nil
+local aim_target, aim_dir, aim_origin, aim_screen, aim_target_pred = nil, nil, nil, nil, nil
 local cam_look = Vector3.new(0, 0, -1)
 local last_fire, last_look = 0, 0
 local cfg_changed = nil
@@ -183,12 +189,12 @@ new("UIListLayout", {
 	VerticalAlignment = Enum.VerticalAlignment.Center,
 }, tab_bar)
 
-local tab_names = { "AIM", "ESP", "CHAM" }
+local tab_names = { "AIM", "PRED", "ESP", "CHAM" }
 local tab_btns, pages = {}, {}
 for i, name in ipairs(tab_names) do
 	local b = new("TextButton", {
 		LayoutOrder = i,
-		Size = UDim2.new(0.3333, -4, 1, 0),
+		Size = UDim2.new(0.25, -5, 1, 0),
 		BackgroundColor3 = C.panel2,
 		AutoButtonColor = false,
 		Text = name,
@@ -419,19 +425,27 @@ add_slider(pages[1], 152, "Aim FOV (px)", "fov", 20, 400)
 add_toggle(pages[1], 216, "Wall Check", "wall_check")
 add_toggle(pages[1], 254, "Team Check", "team_check")
 
--- page 2 — ESP
-add_toggle(pages[2], 0, "ESP Master", "esp")
-add_toggle(pages[2], 38, "Boxes", "box")
-add_toggle(pages[2], 76, "Skeleton", "skeleton")
-add_toggle(pages[2], 114, "Health", "health")
-add_toggle(pages[2], 152, "Name", "name")
-add_toggle(pages[2], 190, "Weapon", "weapon")
-add_toggle(pages[2], 228, "Distance", "distance")
+-- page 2 — PRED (camera aimbot + velocity prediction)
+add_toggle(pages[2], 0, "Camera Aim", "cam_aim")
+add_toggle(pages[2], 38, "Prediction Lead", "predict")
+add_slider(pages[2], 76, "Bullet Speed (m/s)", "bullet_speed", 100, 1000)
+add_slider(pages[2], 140, "Lead Strength (%)", "pred_strength", 0, 200)
+add_slider(pages[2], 204, "Cam Aim Speed", "cam_smooth", 1, 30)
 
--- page 3 — CHAM
-add_toggle(pages[3], 0, "Body Chams", "body_chams")
-add_toggle(pages[3], 38, "Hands Chams", "hand_chams")
-add_toggle(pages[3], 76, "Weapon Chams", "weapon_chams")
+-- page 3 — ESP
+add_toggle(pages[3], 0, "ESP Master", "esp")
+add_toggle(pages[3], 36, "Boxes", "box")
+add_toggle(pages[3], 72, "Skeleton", "skeleton")
+add_toggle(pages[3], 108, "Health", "health")
+add_toggle(pages[3], 144, "Name", "name")
+add_toggle(pages[3], 180, "Weapon", "weapon")
+add_toggle(pages[3], 216, "Sleepers", "sleepers")
+add_toggle(pages[3], 252, "Distance", "distance")
+
+-- page 4 — CHAM
+add_toggle(pages[4], 0, "Body Chams", "body_chams")
+add_toggle(pages[4], 38, "Hands Chams", "hand_chams")
+add_toggle(pages[4], 76, "Weapon Chams", "weapon_chams")
 new("TextLabel", {
 	Size = UDim2.new(1, 0, 0, 44),
 	Position = UDim2.fromOffset(6, 126),
@@ -441,8 +455,8 @@ new("TextLabel", {
 	TextColor3 = C.muted,
 	TextXAlignment = Enum.TextXAlignment.Left,
 	TextWrapped = true,
-	Text = "hands = orange · body = cyan · own weapon = mint\nchams render through walls",
-}, pages[3])
+	Text = "hands = orange · body = cyan · own weapon = mint\nenemy chams follow the real Wust bodies",
+}, pages[4])
 
 -- collapsed floating button + drag logic
 local float = new("TextButton", {
@@ -645,6 +659,7 @@ local function part_in_extra(p)
 	return p:FindFirstAncestorOfClass("Accessory") ~= nil
 		or p:FindFirstAncestorOfClass("Accoutrement") ~= nil
 		or p:FindFirstAncestorOfClass("Tool") ~= nil
+		or p:FindFirstAncestor("LegCopies") ~= nil
 end
 
 local function collect_joints(char)
@@ -669,8 +684,11 @@ local function update_esp(list)
 	local seen = {}
 	if cfg.esp then
 		for _, t in ipairs(list) do
-			seen[t.plr] = true
-			local v = get_visual(t.plr)
+			if t.sleeping and not cfg.sleepers then
+				seen[t.key] = nil
+			else
+			seen[t.key] = true
+			local v = get_visual(t.key)
 			local ok, cf, size = pcall(t.char.GetBoundingBox, t.char)
 			local minx, miny, maxx, maxy
 			if ok and cf and size then
@@ -691,8 +709,8 @@ local function update_esp(list)
 						v.box[i].Visible = false
 					end
 				end
-				if cfg.health then
-					local ratio = math.clamp(t.hum.Health / math.max(t.hum.MaxHealth, 1), 0, 1)
+				if cfg.health and t.hp and t.maxhp and t.maxhp > 0 then
+					local ratio = math.clamp(t.hp / t.maxhp, 0, 1)
 					local hx = minx - 7
 					v.hp_bg.Position = UDim2.fromOffset(hx, miny)
 					v.hp_bg.Size = UDim2.fromOffset(4, bh)
@@ -708,7 +726,8 @@ local function update_esp(list)
 				if cfg.name then
 					v.name.AnchorPoint = Vector2.new(0.5, 1)
 					v.name.Position = UDim2.fromOffset(cx, miny - 3)
-					v.name.Text = t.plr.DisplayName
+					v.name.Text = t.name
+					v.name.TextColor3 = t.sleeping and Color3.fromRGB(160, 190, 255) or Color3.fromRGB(255, 255, 255)
 					v.name.Visible = true
 				else
 					v.name.Visible = false
@@ -716,7 +735,7 @@ local function update_esp(list)
 				if cfg.weapon then
 					v.weapon.AnchorPoint = Vector2.new(0.5, 0)
 					v.weapon.Position = UDim2.fromOffset(cx, maxy + 2)
-					v.weapon.Text = weapon_name(t.plr, t.char) or "unarmed"
+					v.weapon.Text = t.weapon or "—"
 					v.weapon.Visible = true
 				else
 					v.weapon.Visible = false
@@ -754,6 +773,7 @@ local function update_esp(list)
 					v.skel[i].Visible = false
 				end
 			end
+			end
 		end
 	end
 	for plr, v in pairs(visuals) do
@@ -766,15 +786,15 @@ end
 -- ============================================================
 -- target model
 -- ============================================================
-local function resolve_aim_part(char)
+local function resolve_aim_part(model)
 	if cfg.hit_part == "Head" then
-		local h = char:FindFirstChild("Head")
+		local h = model:FindFirstChild("Head")
 		if h and h:IsA("BasePart") then
 			return h
 		end
 	end
 	for _, n in ipairs({ "UpperTorso", "Torso", "HumanoidRootPart" }) do
-		local p = char:FindFirstChild(n)
+		local p = model:FindFirstChild(n)
 		if p and p:IsA("BasePart") then
 			return p
 		end
@@ -808,33 +828,149 @@ weapon_name = function(plr, char)
 	return nil
 end
 
-local function build_targets()
-	local list = {}
+-- velocity memory for prediction lead (weak keys: bodies are rebuilt on stream changes)
+local motion = setmetatable({}, { __mode = "k" })
+
+local function update_motion(key, pos, now)
+	local m = motion[key]
+	if not m then
+		motion[key] = { pos = pos, vel = Vector3.zero, t = now }
+		return Vector3.zero
+	end
+	local dt = now - m.t
+	if dt > 0.001 and dt < 0.3 then
+		local inst = (pos - m.pos) / dt
+		if inst.Magnitude < 150 then
+			m.vel = m.vel:Lerp(inst, 0.35)
+		else
+			m.vel = Vector3.zero
+		end
+	elseif dt >= 0.3 then
+		m.vel = Vector3.zero
+	end
+	m.pos = pos
+	m.t = now
+	return m.vel
+end
+
+local function match_player_for_body(pos)
+	local best, best_d = nil, 8
 	for _, plr in ipairs(Players:GetPlayers()) do
 		if plr ~= LocalPlayer then
-			local char = plr.Character
-			if char and char.Parent then
-				local hum = char:FindFirstChildOfClass("Humanoid")
-				local hrp = char:FindFirstChild("HumanoidRootPart")
-				if hum and hrp and hum.Health > 0 then
-					local ok_team = true
-					if cfg.team_check then
-						local a, b = LocalPlayer.Team, plr.Team
-						if a ~= nil and b ~= nil and a == b then
-							ok_team = false
+			local c = plr.Character
+			local hrp = c and c:FindFirstChild("HumanoidRootPart")
+			if hrp and hrp:IsA("BasePart") then
+				local d = (hrp.Position - pos).Magnitude
+				if d < best_d then
+					best, best_d = plr, d
+				end
+			end
+		end
+	end
+	return best
+end
+
+-- Wust draws every player (online, sleeping, ragdolled) as a RobloxBody_* model under
+-- workspace.WustBodies. Those models are the real visible entities, so ESP / chams / aim
+-- run on them; standard Player.Character rigs are only a fallback when no bodies exist.
+local function build_targets()
+	local list = {}
+	local now = os.clock()
+	local folder = Workspace:FindFirstChild("WustBodies")
+	local have_bodies = false
+	if folder then
+		for _, m in ipairs(folder:GetChildren()) do
+			if m:IsA("Model") and string.sub(m.Name, 1, 11) == "RobloxBody_" then
+				local key = string.sub(m.Name, 12)
+				if key ~= "local" and not string.match(key, "^c%d+$") then
+					local head = m:FindFirstChild("Head")
+					local hrp = m:FindFirstChild("HumanoidRootPart")
+					local torso = m:FindFirstChild("UpperTorso") or m:FindFirstChild("Torso") or hrp
+					if head and hrp and torso and head:IsA("BasePart") and hrp:IsA("BasePart") and torso:IsA("BasePart") then
+						have_bodies = true
+						local lying = torso.CFrame.UpVector.Y < 0.45
+						local plr = match_player_for_body(hrp.Position)
+						local same_team = false
+						if plr and cfg.team_check then
+							local a, b = LocalPlayer.Team, plr.Team
+							if a ~= nil and b ~= nil and a == b then
+								same_team = true
+							end
 						end
-					end
-					if ok_team then
-						local part = resolve_aim_part(char)
-						if part then
-							list[#list + 1] = { plr = plr, char = char, hum = hum, hrp = hrp, aim = part.Position, part = part }
+						if not same_team then
+							local aim_part = (cfg.hit_part == "Head") and head or torso
+							local hp, maxhp = nil, nil
+							local hum = m:FindFirstChildOfClass("Humanoid")
+							if plr then
+								local ph = plr.Character and plr.Character:FindFirstChildOfClass("Humanoid")
+								if ph and ph.MaxHealth > 0 then
+									hp, maxhp = ph.Health, ph.MaxHealth
+								end
+							elseif hum and hum.MaxHealth > 0 and hum.Health > 0 and hum.Health < hum.MaxHealth then
+								hp, maxhp = hum.Health, hum.MaxHealth
+							end
+							local weapon = nil
+							if plr and plr.Character then
+								weapon = weapon_name(plr, plr.Character) or "unarmed"
+							end
+							list[#list + 1] = {
+								key = m,
+								char = m,
+								hum = hum,
+								hrp = hrp,
+								aim = aim_part.Position,
+								aim_part = aim_part,
+								vel = update_motion(m, hrp.Position, now),
+								hp = hp,
+								maxhp = maxhp,
+								name = plr and plr.DisplayName or (lying and "sleeping" or "enemy"),
+								weapon = weapon,
+								sleeping = lying and plr == nil,
+							}
 						end
 					end
 				end
 			end
 		end
 	end
-	return list
+	if not have_bodies then
+		for _, plr in ipairs(Players:GetPlayers()) do
+			if plr ~= LocalPlayer then
+				local char = plr.Character
+				if char and char.Parent then
+					local hum = char:FindFirstChildOfClass("Humanoid")
+					local hrp = char:FindFirstChild("HumanoidRootPart")
+					if hum and hrp and hum.Health > 0 then
+						local ok_team = true
+						if cfg.team_check then
+							local a, b = LocalPlayer.Team, plr.Team
+							if a ~= nil and b ~= nil and a == b then
+								ok_team = false
+							end
+						end
+						local part = ok_team and resolve_aim_part(char) or nil
+						if part then
+							list[#list + 1] = {
+								key = plr,
+								char = char,
+								hum = hum,
+								hrp = hrp,
+								aim = part.Position,
+								aim_part = part,
+								vel = update_motion(plr, hrp.Position, now),
+								hp = hum.Health,
+								maxhp = hum.MaxHealth,
+								name = plr.DisplayName,
+								weapon = weapon_name(plr, char) or "unarmed",
+								sleeping = false,
+							}
+						end
+					end
+				end
+			end
+		end
+	end
+	return list, have_bodies
 end
 
 local ray_params = RaycastParams.new()
@@ -847,19 +983,31 @@ local function visible_from_cam(pos, target_char)
 	if mychar then
 		ex[#ex + 1] = mychar
 	end
+	local bodies = Workspace:FindFirstChild("WustBodies")
+	if bodies then
+		ex[#ex + 1] = bodies
+	end
 	ray_params.FilterDescendantsInstances = ex
 	local origin = cam.CFrame.Position
 	local hit = Workspace:Raycast(origin, pos - origin, ray_params)
 	return hit == nil
 end
 
-local function pick_aim(list)
-	if not cfg.silent_aim then
+local function compute_pred_pos(t, origin)
+	local lead = 0
+	if cfg.predict then
+		lead = math.min((t.aim - origin).Magnitude / math.max(cfg.bullet_speed, 1), 1.5)
+	end
+	return t.aim + (t.vel or Vector3.zero) * (lead * (cfg.pred_strength / 100))
+end
+
+local function pick_aim(list, origin)
+	if not (cfg.silent_aim or cfg.cam_aim) then
 		return nil
 	end
 	local vp = cam.ViewportSize
 	local center = Vector2.new(vp.X * 0.5, vp.Y * 0.5)
-	local best, best_d, best_sp = nil, cfg.fov, nil
+	local best, best_d, best_sp, best_pos = nil, cfg.fov, nil, nil
 	for _, t in ipairs(list) do
 		local sp = cam:WorldToViewportPoint(t.aim)
 		if sp.Z > 0 then
@@ -867,11 +1015,12 @@ local function pick_aim(list)
 			if d <= best_d then
 				if (not cfg.wall_check) or visible_from_cam(t.aim, t.char) then
 					best, best_d, best_sp = t, d, sp
+					best_pos = compute_pred_pos(t, origin)
 				end
 			end
 		end
 	end
-	return best, best_sp
+	return best, best_sp, best_pos
 end
 
 -- ============================================================
@@ -1052,7 +1201,7 @@ do
 		old = hookmetamethod(game, "__newindex", function(self, key, value)
 			if cfg.no_recoil and key == "CFrame" and typeof(value) == "CFrame" and self == cam then
 				local now = os.clock()
-				if now - last_fire < 0.45 and now - last_look > 0.06 then
+				if not (cfg.cam_aim and aim_target) and now - last_fire < 0.45 and now - last_look > 0.06 then
 					local cur = self.CFrame
 					value = CFrame.new(value.Position) * (cur - cur.Position)
 				end
@@ -1094,7 +1243,7 @@ end)
 
 local esp_accum, cham_accum = 0, 0
 
-RunService.RenderStepped:Connect(function(dt)
+local function on_render_step(dt)
 	cam = Workspace.CurrentCamera
 	if not cam then
 		return
@@ -1105,19 +1254,29 @@ RunService.RenderStepped:Connect(function(dt)
 	end
 	targets = list
 
-	local t, sp = pick_aim(targets)
+	local origin = cam.CFrame.Position
+	local t, sp, pred_pos = pick_aim(targets, origin)
 	aim_target = t
 	aim_screen = sp
-	aim_origin = cam.CFrame.Position
+	aim_target_pred = pred_pos
+	aim_origin = origin
 	cam_look = cam.CFrame.LookVector
-	if t and cfg.silent_aim then
-		local d = t.aim - aim_origin
+	if t and cfg.silent_aim and pred_pos then
+		local d = pred_pos - origin
 		aim_dir = (d.Magnitude > 0.05) and d.Unit or nil
 	else
 		aim_dir = nil
 	end
 
-	if t and sp and cfg.silent_aim then
+	-- regular aimbot: rotate the real camera onto the predicted point.
+	-- runs at Camera priority + 1, so the write survives the camera scripts for this frame.
+	if cfg.cam_aim and t and pred_pos then
+		local cur = cam.CFrame
+		local want = CFrame.lookAt(cur.Position, pred_pos)
+		cam.CFrame = cur:Lerp(want, math.clamp(dt * cfg.cam_smooth, 0, 1))
+	end
+
+	if t and sp and (cfg.silent_aim or cfg.cam_aim) then
 		aim_ring.Position = UDim2.fromOffset(sp.X, sp.Y)
 		aim_ring.Visible = true
 	else
@@ -1128,7 +1287,7 @@ RunService.RenderStepped:Connect(function(dt)
 		local vp = cam.ViewportSize
 		fov_circle.Position = Vector2.new(vp.X * 0.5, vp.Y * 0.5)
 		fov_circle.Radius = cfg.fov
-		fov_circle.Visible = cfg.silent_aim
+		fov_circle.Visible = cfg.silent_aim or cfg.cam_aim
 	end
 
 	esp_accum = esp_accum + dt
@@ -1142,7 +1301,12 @@ RunService.RenderStepped:Connect(function(dt)
 		cham_accum = 0
 		pcall(cham_pass, targets)
 	end
+end
+
+pcall(function()
+	RunService:UnbindFromRenderStep("OCEL_MAIN")
 end)
+RunService:BindToRenderStep("OCEL_MAIN", Enum.RenderPriority.Camera.Value + 1, on_render_step)
 
 
 
