@@ -803,24 +803,26 @@ end
 
 local CurrentSilentTarget = nil
 if hookmetamethod then
-    local oldNamecall
-    oldNamecall = hookmetamethod(game, "__namecall", function(self, ...)
-        local method = getnamecallmethod()
-        local args = {...}
-        if not checkcaller() and method == "Raycast" and self == Workspace then
-            local origin = args[1]
-            if State.Aim_Silent and CurrentSilentTarget then
-                local targetPos = PredictPos(CurrentSilentTarget.part, CurrentSilentTarget.root)
-                args[2] = (targetPos - origin).Unit * (args[2].Magnitude)
-            elseif State.Misc_NoSpread and typeof(args[2]) == "Vector3" then
-                args[2] = Camera.CFrame.LookVector * args[2].Magnitude
+    pcall(function()
+        local oldNamecall
+        oldNamecall = hookmetamethod(game, "__namecall", function(self, ...)
+            local method = getnamecallmethod()
+            local args = {...}
+            if not checkcaller() and method == "Raycast" and self == Workspace then
+                local origin = args[1]
+                if State.Aim_Silent and CurrentSilentTarget and typeof(origin) == "Vector3" and typeof(args[2]) == "Vector3" then
+                    local targetPos = PredictPos(CurrentSilentTarget.part, CurrentSilentTarget.root)
+                    args[2] = (targetPos - origin).Unit * (args[2].Magnitude)
+                elseif State.Misc_NoSpread and typeof(args[2]) == "Vector3" then
+                    args[2] = Camera.CFrame.LookVector * args[2].Magnitude
+                end
+                if State.Misc_BulletTracer and typeof(origin) == "Vector3" and typeof(args[2]) == "Vector3" then
+                    task.spawn(SpawnTracer, origin, origin + args[2])
+                end
+                return oldNamecall(self, unpack(args))
             end
-            if State.Misc_BulletTracer and typeof(origin) == "Vector3" and typeof(args[2]) == "Vector3" then
-                task.spawn(SpawnTracer, origin, origin + args[2])
-            end
-            return oldNamecall(self, unpack(args))
-        end
-        return oldNamecall(self, ...)
+            return oldNamecall(self, ...)
+        end)
     end)
 end
 
@@ -986,31 +988,34 @@ Bind(RunService.RenderStepped, function()
     local now = os.clock()
     if now - lastCache >= 0.4 then
         lastCache = now
-        RefreshCache()
-        UpdateChams()
+        pcall(RefreshCache)
+        pcall(UpdateChams)
+        Title.Text = string.format("OCEL-HUB | T:%d L:%d", #CachedTargets, #CachedLoot)
 
         -- Auto Heal & Auto Reload
-        local char = LocalPlayer.Character
-        local hum = char and char:FindFirstChildOfClass("Humanoid")
-        if State.Misc_AutoHeal and hum and hum.Health > 0 and hum.Health < State.Misc_AutoHealHP then
-            for _, item in ipairs(LocalPlayer.Backpack:GetChildren()) do
-                local n = item.Name:lower()
-                if item:IsA("Tool") and (n:find("med") or n:find("band") or n:find("heal")) then
-                    hum:EquipTool(item); item:Activate(); break
+        pcall(function()
+            local char = LocalPlayer.Character
+            local hum = char and char:FindFirstChildOfClass("Humanoid")
+            if State.Misc_AutoHeal and hum and hum.Health > 0 and hum.Health < State.Misc_AutoHealHP then
+                for _, item in ipairs(LocalPlayer.Backpack:GetChildren()) do
+                    local n = item.Name:lower()
+                    if item:IsA("Tool") and (n:find("med") or n:find("band") or n:find("heal")) then
+                        hum:EquipTool(item); item:Activate(); break
+                    end
                 end
             end
-        end
-        if State.Misc_AutoReload and char then
-            local tool = char:FindFirstChildOfClass("Tool")
-            local ammo = tool and (tool:GetAttribute("Ammo") or tool:GetAttribute("Clip"))
-            if type(ammo) == "number" and ammo <= 0 then
-                game:GetService("VirtualInputManager"):SendKeyEvent(true, Enum.KeyCode.R, false, game)
-                game:GetService("VirtualInputManager"):SendKeyEvent(false, Enum.KeyCode.R, false, game)
+            if State.Misc_AutoReload and char then
+                local tool = char:FindFirstChildOfClass("Tool")
+                local ammo = tool and (tool:GetAttribute("Ammo") or tool:GetAttribute("Clip"))
+                if type(ammo) == "number" and ammo <= 0 then
+                    game:GetService("VirtualInputManager"):SendKeyEvent(true, Enum.KeyCode.R, false, game)
+                    game:GetService("VirtualInputManager"):SendKeyEvent(false, Enum.KeyCode.R, false, game)
+                end
             end
-        end
+        end)
     end
 
-    UpdateESP()
+    pcall(UpdateESP)
 
     FOVFrame.Visible = State.Aim_ShowFOV and (State.Aim_Enabled or State.Aim_Silent)
     if FOVFrame.Visible then
