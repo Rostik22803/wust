@@ -1,266 +1,1149 @@
--- Ocel-hub | Clean Mobile B&W (Delta)
-if getgenv and getgenv().OcelHubDestroy then pcall(getgenv().OcelHubDestroy) end
+-- language: Luau | executor: Delta (mobile) | target: Roblox — Wust
+-- OCEL HUB · Wust — ESP, chams, silent aim, no recoil, no spread
+-- run: paste into Delta, or loadstring(game:HttpGet("<raw-url>"))()
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
-local Lighting = game:GetService("Lighting")
-local Workspace = game:GetService("Workspace")
+local TweenService = game:GetService("TweenService")
+local Workspace = workspace
 local LocalPlayer = Players.LocalPlayer
-local Camera = Workspace.CurrentCamera
 
-local State = {
-    MenuOpen = true,
-    ActiveTab = "ESP",
-    ESP_Enabled = false,
-    ESP_Boxes = true,
-    ESP_Skeleton = false,
-    ESP_Names = true,
-    ESP_Health = true,
-    ESP_Distance = true,
-    ESP_MaxDist = 600,
-    ESP_Bots = false,
-    ESP_Sleepers = false,
-    ESP_Loot = false,
-    ESP_Airdrops = false,
-    ESP_LootDist = 300,
-
-    Aim_Enabled = false,
-    Aim_Silent = false,
-    Aim_Predict = true,
-    Aim_Triggerbot = false,
-    Aim_FOV = 120,
-    Aim_ShowFOV = true,
-    Aim_Smooth = 0.25,
-    Aim_TargetPart = "Head",
-
-    Misc_NoRecoil = false,
-    Misc_Fullbright = false,
-    Misc_CustomFog = false,
-    Misc_FogEnd = 500,
-    Misc_BoostFPS = false,
-    Misc_CustomFOV = false,
-    Misc_FOVValue = 90,
-    Misc_Freecam = false,
-    Misc_FreecamSpeed = 1.2,
-
-    Chams_Enemy = false,
-    Chams_Hands = false,
-    Chams_Weapon = false,
-
-    Float_Aim = false,
-    Float_Silent = false,
-    Float_Freecam = false,
+local cfg = {
+	esp = true,
+	box = true,
+	skeleton = true,
+	health = true,
+	name = true,
+	weapon = true,
+	distance = true,
+	body_chams = false,
+	hand_chams = true,
+	weapon_chams = true,
+	silent_aim = true,
+	no_spread = true,
+	no_recoil = true,
+	wall_check = false,
+	team_check = false,
+	hit_part = "Head",
+	fov = 160,
 }
 
-local Conns = {}
-local function Bind(s, f) local c = s:Connect(f); table.insert(Conns, c); return c end
+-- shared state
+local cam = Workspace.CurrentCamera
+local targets = {}
+local aim_target, aim_dir, aim_origin, aim_screen = nil, nil, nil, nil
+local cam_look = Vector3.new(0, 0, -1)
+local last_fire, last_look = 0, 0
+local cfg_changed = nil
 
-local Gui = Instance.new("ScreenGui")
-Gui.Name = "OcelHub_UI"
-Gui.ResetOnSpawn = false
-Gui.IgnoreGuiInset = true
-pcall(function() Gui.Parent = (gethui and gethui()) or game:GetService("CoreGui") end)
-if not Gui.Parent then Gui.Parent = LocalPlayer:WaitForChild("PlayerGui") end
-
-local ESPLayer = Instance.new("Folder", Gui)
-local C_BG, C_PN, C_BD, C_WH, C_BK = Color3.fromRGB(10,10,10), Color3.fromRGB(20,20,20), Color3.fromRGB(60,60,60), Color3.fromRGB(255,255,255), Color3.fromRGB(0,0,0)
-
-local function Corner(o, r) local c = Instance.new("UICorner", o); c.CornerRadius = UDim.new(0, r or 6) end
-local function Stroke(o, col) local s = Instance.new("UIStroke", o); s.Color = col or C_BD; s.Thickness = 1; s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border; return s end
-local function Drag(f, h)
-    local d, di, ds, sp; h = h or f
-    Bind(h.InputBegan, function(i)
-        if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
-            d = true; ds = i.Position; sp = f.Position
-            i.Changed:Connect(function() if i.UserInputState == Enum.UserInputState.End then d = false end end)
-        end
-    end)
-    Bind(h.InputChanged, function(i) if i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch then di = i end end)
-    Bind(UserInputService.InputChanged, function(i)
-        if i == di and d then
-            local dl = i.Position - ds
-            f.Position = UDim2.new(sp.X.Scale, sp.X.Offset + dl.X, sp.Y.Scale, sp.Y.Offset + dl.Y)
-        end
-    end)
+local function new(class, props, parent)
+	local o = Instance.new(class)
+	for k, v in pairs(props or {}) do
+		o[k] = v
+	end
+	if parent then
+		o.Parent = parent
+	end
+	return o
 end
 
-local Pill = Instance.new("TextButton", Gui)
-Pill.Size = UDim2.new(0, 70, 0, 28)
-Pill.Position = UDim2.new(0, 16, 0, 80)
-Pill.BackgroundColor3 = C_BG
-Pill.Text = "OCEL"
-Pill.TextColor3 = C_WH
-Pill.Font = Enum.Font.GothamBold
-Pill.TextSize = 12
-Corner(Pill, 14); Stroke(Pill, C_WH); Drag(Pill)
-
-local Main = Instance.new("Frame", Gui)
-Main.Size = UDim2.new(0, 420, 0, 300)
-Main.Position = UDim2.new(0.5, -210, 0.5, -150)
-Main.BackgroundColor3 = C_BG
-Corner(Main, 8); Stroke(Main, C_BD)
-
-Bind(Pill.MouseButton1Click, function() State.MenuOpen = not State.MenuOpen; Main.Visible = State.MenuOpen end)
-
-local Top = Instance.new("Frame", Main)
-Top.Size = UDim2.new(1, 0, 0, 34); Top.BackgroundColor3 = C_PN; Top.BorderSizePixel = 0
-Corner(Top, 8); Drag(Main, Top)
-
-local Title = Instance.new("TextLabel", Top)
-Title.Size = UDim2.new(1, -40, 1, 0); Title.Position = UDim2.new(0, 10, 0, 0)
-Title.BackgroundTransparency = 1; Title.Text = "OCEL-HUB"; Title.TextColor3 = C_WH
-Title.Font = Enum.Font.GothamBold; Title.TextSize = 13; Title.TextXAlignment = Enum.TextXAlignment.Left
-
-local Tabs = Instance.new("Frame", Main)
-Tabs.Size = UDim2.new(1, -16, 0, 26); Tabs.Position = UDim2.new(0, 8, 0, 38); Tabs.BackgroundTransparency = 1
-local TL = Instance.new("UIListLayout", Tabs); TL.FillDirection = Enum.FillDirection.Horizontal; TL.Padding = UDim.new(0, 5)
-
-local Body = Instance.new("Frame", Main)
-Body.Size = UDim2.new(1, -16, 1, -74); Body.Position = UDim2.new(0, 8, 0, 68); Body.BackgroundTransparency = 1
-
-local Pages, TabBtns = {}, {}
-local function Page(name)
-    local s = Instance.new("ScrollingFrame", Body)
-    s.Size = UDim2.new(1, 0, 1, 0); s.BackgroundTransparency = 1; s.BorderSizePixel = 0
-    s.ScrollBarThickness = 3; s.AutomaticCanvasSize = Enum.AutomaticSize.Y; s.CanvasSize = UDim2.new(0,0,0,0)
-    s.Visible = (name == State.ActiveTab)
-    local l = Instance.new("UIListLayout", s); l.Padding = UDim.new(0, 5)
-    Pages[name] = s
-
-    local b = Instance.new("TextButton", Tabs)
-    b.Size = UDim2.new(0, 76, 1, 0); b.Text = name; b.Font = Enum.Font.GothamBold; b.TextSize = 11
-    b.BackgroundColor3 = (name == State.ActiveTab) and C_WH or C_PN
-    b.TextColor3 = (name == State.ActiveTab) and C_BK or C_WH
-    Corner(b, 5); Stroke(b)
-    Bind(b.MouseButton1Click, function()
-        State.ActiveTab = name
-        for k, p in pairs(Pages) do p.Visible = (k == name) end
-        for k, tb in pairs(TabBtns) do
-            tb.BackgroundColor3 = (k == name) and C_WH or C_PN
-            tb.TextColor3 = (k == name) and C_BK or C_WH
-        end
-    end)
-    TabBtns[name] = b
-    return s
+-- ============================================================
+-- GUI parent resolution + stale cleanup
+-- ============================================================
+local gui_parent
+do
+	local candidates = {}
+	local ok, hui = pcall(function()
+		if type(gethui) == "function" then
+			return gethui()
+		end
+		return nil
+	end)
+	if ok and hui then
+		table.insert(candidates, hui)
+	end
+	table.insert(candidates, game:GetService("CoreGui"))
+	table.insert(candidates, LocalPlayer:WaitForChild("PlayerGui"))
+	for _, p in ipairs(candidates) do
+		local good = pcall(function()
+			local probe = Instance.new("Folder")
+			probe.Parent = p
+			probe:Destroy()
+		end)
+		if good then
+			gui_parent = p
+			break
+		end
+	end
 end
 
-local function Toggle(p, txt, key, cb)
-    local r = Instance.new("Frame", p); r.Size = UDim2.new(1, -4, 0, 30); r.BackgroundColor3 = C_PN; Corner(r, 5); Stroke(r)
-    local l = Instance.new("TextLabel", r); l.Size = UDim2.new(1, -54, 1, 0); l.Position = UDim2.new(0, 8, 0, 0)
-    l.BackgroundTransparency = 1; l.Text = txt; l.TextColor3 = C_WH; l.Font = Enum.Font.Gotham; l.TextSize = 12; l.TextXAlignment = Enum.TextXAlignment.Left
-    local b = Instance.new("TextButton", r); b.Size = UDim2.new(0, 40, 0, 20); b.Position = UDim2.new(1, -46, 0.5, -10)
-    b.BackgroundColor3 = State[key] and C_WH or C_BG; b.Text = State[key] and "ON" or "OFF"
-    b.TextColor3 = State[key] and C_BK or C_WH; b.Font = Enum.Font.GothamBold; b.TextSize = 10; Corner(b, 4); Stroke(b)
-    Bind(b.MouseButton1Click, function()
-        State[key] = not State[key]
-        b.BackgroundColor3 = State[key] and C_WH or C_BG; b.Text = State[key] and "ON" or "OFF"
-        b.TextColor3 = State[key] and C_BK or C_WH
-        if cb then cb(State[key]) end
-    end)
+for _, name in ipairs({ "OCEL_HUB", "OCEL_ESP" }) do
+	local old = gui_parent:FindFirstChild(name)
+	if old then
+		old:Destroy()
+	end
 end
-
-local pESP, pAIM, pMISC, pCHAMS, pBINDS = Page("ESP"), Page("AIM"), Page("MISC"), Page("CHAMS"), Page("BINDS")
-
--- Cache & ESP
-local Targets, Loot = {}, {}
-local function Refresh()
-    local nt, nl, seen = {}, {}, {}
-    local mc = LocalPlayer.Character
-    local function Add(m, pl)
-        if not m or m == mc or seen[m] or m.Name == "RobloxBody_local" then return end
-        local head = m:FindFirstChild("Head")
-        local root = m:FindFirstChild("HumanoidRootPart") or m:FindFirstChild("UpperTorso") or m:FindFirstChild("Torso") or head
-        if not root then return end
-        local hum = m:FindFirstChildOfClass("Humanoid")
-        if hum and hum.Health <= 0 then return end
-        seen[m] = true
-        table.insert(nt, { m = m, r = root, h = head or root, hum = hum, bot = (pl == nil), name = pl and pl.Name or m.Name })
-    end
-    for _, pl in ipairs(Players:GetPlayers()) do if pl ~= LocalPlayer and pl.Character then Add(pl.Character, pl) end end
-    local wb = Workspace:FindFirstChild("WustBodies", true)
-    if wb then for _, m in ipairs(wb:GetChildren()) do if m:IsA("Model") then Add(m, nil) end end end
-    for _, o in ipairs(Workspace:GetChildren()) do
-        if o:IsA("Model") and o ~= mc and (o:FindFirstChild("Head") or o:FindFirstChildOfClass("Humanoid")) then
-            Add(o, Players:GetPlayerFromCharacter(o))
-        end
-    end
-    Targets, Loot = nt, nl
-end
-
-local Pool = {}
-local function GetESP(m)
-    if Pool[m] then return Pool[m] end
-    local box = Instance.new("Frame", ESPLayer); box.BackgroundTransparency = 1; box.Visible = false; Stroke(box, C_WH)
-    local txt = Instance.new("TextLabel", ESPLayer); txt.Size = UDim2.new(0, 180, 0, 14); txt.BackgroundTransparency = 1
-    txt.TextColor3 = C_WH; txt.TextStrokeTransparency = 0.2; txt.Font = Enum.Font.GothamBold; txt.TextSize = 11; txt.Visible = false
-    local hpBg = Instance.new("Frame", ESPLayer); hpBg.BackgroundColor3 = C_BK; hpBg.BorderSizePixel = 0; hpBg.Visible = false
-    local hpBar = Instance.new("Frame", hpBg); hpBar.BackgroundColor3 = C_WH; hpBar.BorderSizePixel = 0; hpBar.Size = UDim2.new(1,0,1,0)
-    Pool[m] = { box = box, txt = txt, hpBg = hpBg, hpBar = hpBar }
-    return Pool[m]
-end
-
-local function UpdateESP()
-    local cp = Camera.CFrame.Position
-    for m, e in pairs(Pool) do if not m.Parent then e.box.Visible = false; e.txt.Visible = false; e.hpBg.Visible = false end end
-    if not State.ESP_Enabled then
-        for _, e in pairs(Pool) do e.box.Visible = false; e.txt.Visible = false; e.hpBg.Visible = false end
-        return
-    end
-    for _, t in ipairs(Targets) do
-        local e = GetESP(t.m)
-        local d = (t.r.Position - cp).Magnitude
-        local pos, on = Camera:WorldToViewportPoint(t.r.Position)
-        if not on or d > State.ESP_MaxDist or (t.bot and not State.ESP_Bots) then
-            e.box.Visible = false; e.txt.Visible = false; e.hpBg.Visible = false
-        else
-            local h = math.clamp(2200 / math.max(pos.Z, 1), 16, 260); local w = h * 0.58
-            local x, y = pos.X - w * 0.5, pos.Y - h * 0.5
-            e.box.Visible = State.ESP_Boxes; e.box.Position = UDim2.new(0, x, 0, y); e.box.Size = UDim2.new(0, w, 0, h)
-            e.hpBg.Visible = State.ESP_Health and t.hum ~= nil
-            if e.hpBg.Visible then
-                local pct = math.clamp(t.hum.Health / math.max(t.hum.MaxHealth, 1), 0, 1)
-                e.hpBg.Position = UDim2.new(0, x - 5, 0, y); e.hpBg.Size = UDim2.new(0, 3, 0, h)
-                e.hpBar.Position = UDim2.new(0, 0, 1 - pct, 0); e.hpBar.Size = UDim2.new(1, 0, pct, 0)
-            end
-            e.txt.Visible = State.ESP_Names or State.ESP_Distance
-            e.txt.Text = (State.ESP_Names and t.name or "") .. (State.ESP_Distance and string.format(" [%dm]", math.floor(d)) or "")
-            e.txt.Position = UDim2.new(0, pos.X - 90, 0, y - 16)
-        end
-    end
-end
-
--- Populate
-Toggle(pESP, "ESP Enabled", "ESP_Enabled")
-Toggle(pESP, "Boxes", "ESP_Boxes")
-Toggle(pESP, "Names", "ESP_Names")
-Toggle(pESP, "Health Bar", "ESP_Health")
-Toggle(pESP, "Distance", "ESP_Distance")
-Toggle(pESP, "Bots ESP", "ESP_Bots")
-
-Toggle(pAIM, "Aimbot", "Aim_Enabled")
-Toggle(pAIM, "Silent Aim", "Aim_Silent")
-Toggle(pAIM, "Show FOV", "Aim_ShowFOV")
-
-Toggle(pMISC, "No Recoil", "Misc_NoRecoil", function(on) if on then pcall(function() RunService:UnbindFromRenderStep("ViewmodelRecoil") end) end end)
-Toggle(pMISC, "Fullbright", "Misc_Fullbright")
-Toggle(pMISC, "Boost FPS", "Misc_BoostFPS")
-Toggle(pMISC, "Custom FOV", "Misc_CustomFOV")
-Toggle(pMISC, "Freecam", "Misc_Freecam")
-
-Toggle(pCHAMS, "Enemy Chams", "Chams_Enemy")
-Toggle(pCHAMS, "Hands Chams", "Chams_Hands")
-Toggle(pCHAMS, "Weapon Chams", "Chams_Weapon")
-
-local last = 0
-Bind(RunService.RenderStepped, function()
-    local now = os.clock()
-    if now - last >= 0.4 then
-        last = now
-        pcall(Refresh)
-        Title.Text = string.format("OCEL-HUB | T:%d", #Targets)
-    end
-    pcall(UpdateESP)
+pcall(function()
+	for _, plr in ipairs(Players:GetPlayers()) do
+		local c = plr.Character
+		if c then
+			for _, d in ipairs(c:GetDescendants()) do
+				if d:IsA("Highlight") and d.Name == "OCEL_CHAM" then
+					d:Destroy()
+				end
+			end
+		end
+	end
 end)
 
-if getgenv then getgenv().OcelHubDestroy = function() for _, c in ipairs(Conns) do pcall(function() c:Disconnect() end) end; pcall(function() Gui:Destroy() end) end end
+-- ============================================================
+-- OCEL HUB menu (collapsible, draggable, touch-first)
+-- ============================================================
+local C = {
+	panel = Color3.fromRGB(19, 23, 32),
+	panel2 = Color3.fromRGB(29, 35, 48),
+	bg = Color3.fromRGB(13, 16, 22),
+	line = Color3.fromRGB(44, 52, 70),
+	text = Color3.fromRGB(232, 236, 244),
+	muted = Color3.fromRGB(128, 138, 160),
+	accent = Color3.fromRGB(38, 224, 164),
+	dark = Color3.fromRGB(8, 12, 14),
+}
+local F_BOLD = Enum.Font.GothamBold
+local F_MED = Enum.Font.Gotham
+
+local root = new("ScreenGui", {
+	Name = "OCEL_HUB",
+	ResetOnSpawn = false,
+	IgnoreGuiInset = true,
+	ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+	DisplayOrder = 50,
+}, gui_parent)
+
+local PANEL_W, PANEL_H = 304, 396
+local main = new("Frame", {
+	Name = "Panel",
+	Size = UDim2.fromOffset(PANEL_W, PANEL_H),
+	Position = UDim2.fromOffset(14, 70),
+	BackgroundColor3 = C.panel,
+	BorderSizePixel = 0,
+}, root)
+new("UICorner", { CornerRadius = UDim.new(0, 14) }, main)
+new("UIStroke", { Color = C.line, Thickness = 1, Transparency = 0.1 }, main)
+
+local header = new("Frame", {
+	Name = "Header",
+	Size = UDim2.new(1, 0, 0, 44),
+	BackgroundTransparency = 1,
+	Active = true,
+}, main)
+new("TextLabel", {
+	Size = UDim2.fromOffset(200, 22),
+	Position = UDim2.fromOffset(14, 5),
+	BackgroundTransparency = 1,
+	RichText = true,
+	Font = F_BOLD,
+	TextSize = 17,
+	TextColor3 = C.text,
+	TextXAlignment = Enum.TextXAlignment.Left,
+	Text = '<font color="#26e0a4">OCEL</font> HUB',
+}, header)
+new("TextLabel", {
+	Size = UDim2.fromOffset(200, 14),
+	Position = UDim2.fromOffset(15, 24),
+	BackgroundTransparency = 1,
+	Font = F_MED,
+	TextSize = 10,
+	TextColor3 = C.muted,
+	TextXAlignment = Enum.TextXAlignment.Left,
+	Text = "wust · mobile suite",
+}, header)
+local min_btn = new("TextButton", {
+	Size = UDim2.fromOffset(30, 30),
+	Position = UDim2.new(1, -40, 0, 7),
+	BackgroundColor3 = C.bg,
+	AutoButtonColor = false,
+	Text = "-",
+	Font = F_BOLD,
+	TextSize = 20,
+	TextColor3 = C.text,
+}, header)
+new("UICorner", { CornerRadius = UDim.new(0, 8) }, min_btn)
+
+local tab_bar = new("Frame", {
+	Size = UDim2.new(1, -24, 0, 30),
+	Position = UDim2.fromOffset(12, 48),
+	BackgroundTransparency = 1,
+}, main)
+new("UIListLayout", {
+	FillDirection = Enum.FillDirection.Horizontal,
+	SortOrder = Enum.SortOrder.LayoutOrder,
+	Padding = UDim.new(0, 6),
+	VerticalAlignment = Enum.VerticalAlignment.Center,
+}, tab_bar)
+
+local tab_names = { "AIM", "ESP", "CHAM" }
+local tab_btns, pages = {}, {}
+for i, name in ipairs(tab_names) do
+	local b = new("TextButton", {
+		LayoutOrder = i,
+		Size = UDim2.new(0.3333, -4, 1, 0),
+		BackgroundColor3 = C.panel2,
+		AutoButtonColor = false,
+		Text = name,
+		Font = F_BOLD,
+		TextSize = 12,
+		TextColor3 = C.muted,
+		BorderSizePixel = 0,
+	}, tab_bar)
+	new("UICorner", { CornerRadius = UDim.new(0, 8) }, b)
+	tab_btns[i] = b
+end
+
+local page_holder = new("Frame", {
+	Size = UDim2.new(1, -24, 0, PANEL_H - 98),
+	Position = UDim2.fromOffset(12, 86),
+	BackgroundTransparency = 1,
+}, main)
+for i = 1, #tab_names do
+	pages[i] = new("Frame", {
+		Size = UDim2.new(1, 0, 1, 0),
+		BackgroundTransparency = 1,
+		Visible = (i == 1),
+	}, page_holder)
+end
+local function switch_tab(idx)
+	for i = 1, #tab_names do
+		local on = (i == idx)
+		tab_btns[i].BackgroundColor3 = on and C.accent or C.panel2
+		tab_btns[i].TextColor3 = on and C.dark or C.muted
+		pages[i].Visible = on
+	end
+end
+for i, b in ipairs(tab_btns) do
+	b.Activated:Connect(function()
+		switch_tab(i)
+	end)
+end
+switch_tab(1)
+
+-- row builders
+local function add_toggle(page, y, label, key)
+	local row = new("TextButton", {
+		Size = UDim2.new(1, 0, 0, 34),
+		Position = UDim2.fromOffset(0, y),
+		BackgroundColor3 = C.bg,
+		AutoButtonColor = false,
+		Text = "",
+		BorderSizePixel = 0,
+	}, page)
+	new("UICorner", { CornerRadius = UDim.new(0, 9) }, row)
+	new("TextLabel", {
+		Size = UDim2.new(1, -70, 1, 0),
+		Position = UDim2.fromOffset(12, 0),
+		BackgroundTransparency = 1,
+		Font = F_MED,
+		TextSize = 13,
+		TextColor3 = C.text,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		Text = label,
+	}, row)
+	local sw = new("Frame", {
+		Size = UDim2.fromOffset(40, 22),
+		Position = UDim2.new(1, -50, 0.5, -11),
+		BackgroundColor3 = C.panel2,
+		BorderSizePixel = 0,
+	}, row)
+	new("UICorner", { CornerRadius = UDim.new(1, 0) }, sw)
+	local knob = new("Frame", {
+		Size = UDim2.fromOffset(16, 16),
+		Position = UDim2.fromOffset(3, 3),
+		BackgroundColor3 = C.muted,
+		BorderSizePixel = 0,
+	}, sw)
+	new("UICorner", { CornerRadius = UDim.new(1, 0) }, knob)
+	local function render()
+		local on = cfg[key] and true or false
+		TweenService:Create(sw, TweenInfo.new(0.14), { BackgroundColor3 = on and C.accent or C.panel2 }):Play()
+		TweenService:Create(knob, TweenInfo.new(0.14), {
+			Position = on and UDim2.fromOffset(21, 3) or UDim2.fromOffset(3, 3),
+			BackgroundColor3 = on and C.dark or C.muted,
+		}):Play()
+	end
+	render()
+	row.Activated:Connect(function()
+		cfg[key] = not cfg[key]
+		render()
+		if cfg_changed then cfg_changed() end
+	end)
+end
+
+local function add_cycle(page, y, label, key, options)
+	local row = new("TextButton", {
+		Size = UDim2.new(1, 0, 0, 34),
+		Position = UDim2.fromOffset(0, y),
+		BackgroundColor3 = C.bg,
+		AutoButtonColor = false,
+		Text = "",
+		BorderSizePixel = 0,
+	}, page)
+	new("UICorner", { CornerRadius = UDim.new(0, 9) }, row)
+	new("TextLabel", {
+		Size = UDim2.new(1, -140, 1, 0),
+		Position = UDim2.fromOffset(12, 0),
+		BackgroundTransparency = 1,
+		Font = F_MED,
+		TextSize = 13,
+		TextColor3 = C.text,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		Text = label,
+	}, row)
+	local val = new("TextLabel", {
+		Size = UDim2.fromOffset(110, 1),
+		Position = UDim2.new(1, -122, 0, 0),
+		BackgroundTransparency = 1,
+		Font = F_BOLD,
+		TextSize = 12,
+		TextColor3 = C.accent,
+		TextXAlignment = Enum.TextXAlignment.Right,
+		Text = tostring(cfg[key]),
+	}, row)
+	row.Activated:Connect(function()
+		local idx = 1
+		for i, o in ipairs(options) do
+			if o == cfg[key] then
+				idx = i
+			end
+		end
+		cfg[key] = options[idx % #options + 1]
+		val.Text = tostring(cfg[key])
+		if cfg_changed then cfg_changed() end
+	end)
+end
+
+local function add_slider(page, y, label, key, min_v, max_v)
+	local row = new("Frame", {
+		Size = UDim2.new(1, 0, 0, 58),
+		Position = UDim2.fromOffset(0, y),
+		BackgroundColor3 = C.bg,
+		BorderSizePixel = 0,
+	}, page)
+	new("UICorner", { CornerRadius = UDim.new(0, 9) }, row)
+	new("TextLabel", {
+		Size = UDim2.new(1, -90, 0, 22),
+		Position = UDim2.fromOffset(12, 4),
+		BackgroundTransparency = 1,
+		Font = F_MED,
+		TextSize = 13,
+		TextColor3 = C.text,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		Text = label,
+	}, row)
+	local val = new("TextLabel", {
+		Size = UDim2.fromOffset(70, 22),
+		Position = UDim2.new(1, -82, 0, 4),
+		BackgroundTransparency = 1,
+		Font = F_BOLD,
+		TextSize = 12,
+		TextColor3 = C.accent,
+		TextXAlignment = Enum.TextXAlignment.Right,
+		Text = tostring(cfg[key]),
+	}, row)
+	local track = new("TextButton", {
+		Size = UDim2.new(1, -24, 0, 20),
+		Position = UDim2.fromOffset(12, 30),
+		BackgroundColor3 = C.panel2,
+		AutoButtonColor = false,
+		Text = "",
+		BorderSizePixel = 0,
+	}, row)
+	new("UICorner", { CornerRadius = UDim.new(1, 0) }, track)
+	local fill = new("Frame", {
+		Size = UDim2.new(0, 0, 1, 0),
+		BackgroundColor3 = C.accent,
+		BorderSizePixel = 0,
+	}, track)
+	new("UICorner", { CornerRadius = UDim.new(1, 0) }, fill)
+	local knob = new("Frame", {
+		Size = UDim2.fromOffset(14, 14),
+		BackgroundColor3 = C.text,
+		BorderSizePixel = 0,
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.new(0, 0, 0.5, 0),
+	}, track)
+	new("UICorner", { CornerRadius = UDim.new(1, 0) }, knob)
+	local function apply(ratio)
+		ratio = math.clamp(ratio, 0, 1)
+		local v = math.floor(min_v + (max_v - min_v) * ratio + 0.5)
+		cfg[key] = v
+		fill.Size = UDim2.new(ratio, 0, 1, 0)
+		knob.Position = UDim2.new(ratio, 0, 0.5, 0)
+		val.Text = tostring(v)
+		if cfg_changed then cfg_changed() end
+	end
+	apply((cfg[key] - min_v) / (max_v - min_v))
+	local pressing = false
+	local function from_input(pos)
+		local ax = track.AbsolutePosition.X
+		local aw = track.AbsoluteSize.X
+		if aw <= 0 then
+			return
+		end
+		apply((pos.X - ax) / aw)
+	end
+	track.InputBegan:Connect(function(inp)
+		if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+			pressing = true
+			from_input(inp.Position)
+		end
+	end)
+	UserInputService.InputChanged:Connect(function(inp)
+		if pressing and (inp.UserInputType == Enum.UserInputType.MouseMovement or inp.UserInputType == Enum.UserInputType.Touch) then
+			from_input(inp.Position)
+		end
+	end)
+	UserInputService.InputEnded:Connect(function(inp)
+		if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+			pressing = false
+		end
+	end)
+end
+
+-- page 1 — AIM
+add_toggle(pages[1], 0, "Silent Aim", "silent_aim")
+add_toggle(pages[1], 38, "No Spread", "no_spread")
+add_toggle(pages[1], 76, "No Recoil", "no_recoil")
+add_cycle(pages[1], 114, "Hit Part", "hit_part", { "Head", "Body" })
+add_slider(pages[1], 152, "Aim FOV (px)", "fov", 20, 400)
+add_toggle(pages[1], 216, "Wall Check", "wall_check")
+add_toggle(pages[1], 254, "Team Check", "team_check")
+
+-- page 2 — ESP
+add_toggle(pages[2], 0, "ESP Master", "esp")
+add_toggle(pages[2], 38, "Boxes", "box")
+add_toggle(pages[2], 76, "Skeleton", "skeleton")
+add_toggle(pages[2], 114, "Health", "health")
+add_toggle(pages[2], 152, "Name", "name")
+add_toggle(pages[2], 190, "Weapon", "weapon")
+add_toggle(pages[2], 228, "Distance", "distance")
+
+-- page 3 — CHAM
+add_toggle(pages[3], 0, "Body Chams", "body_chams")
+add_toggle(pages[3], 38, "Hands Chams", "hand_chams")
+add_toggle(pages[3], 76, "Weapon Chams", "weapon_chams")
+new("TextLabel", {
+	Size = UDim2.new(1, 0, 0, 44),
+	Position = UDim2.fromOffset(6, 126),
+	BackgroundTransparency = 1,
+	Font = F_MED,
+	TextSize = 11,
+	TextColor3 = C.muted,
+	TextXAlignment = Enum.TextXAlignment.Left,
+	TextWrapped = true,
+	Text = "hands = orange · body = cyan · own weapon = mint\nchams render through walls",
+}, pages[3])
+
+-- collapsed floating button + drag logic
+local float = new("TextButton", {
+	Name = "Float",
+	Size = UDim2.fromOffset(48, 48),
+	Position = main.Position,
+	BackgroundColor3 = C.panel,
+	AutoButtonColor = false,
+	Text = "O",
+	Font = F_BOLD,
+	TextSize = 22,
+	TextColor3 = C.accent,
+	Visible = false,
+	BorderSizePixel = 0,
+}, root)
+new("UICorner", { CornerRadius = UDim.new(1, 0) }, float)
+new("UIStroke", { Color = C.accent, Thickness = 1.5, Transparency = 0.1 }, float)
+
+min_btn.Activated:Connect(function()
+	main.Visible = false
+	float.Position = main.Position
+	float.Visible = true
+end)
+float.Activated:Connect(function()
+	float.Visible = false
+	main.Visible = true
+end)
+
+local drag = { active = false, target = nil, start = Vector2.zero, accum = Vector2.zero }
+local function bind_drag(handle)
+	handle.InputBegan:Connect(function(inp)
+		if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+			local t = main.Visible and main or float
+			drag.active = true
+			drag.target = t
+			drag.start = Vector2.new(t.Position.X.Offset, t.Position.Y.Offset)
+			drag.accum = Vector2.zero
+		end
+	end)
+end
+bind_drag(header)
+bind_drag(float)
+
+UserInputService.InputChanged:Connect(function(inp)
+	local is_touch = (inp.UserInputType == Enum.UserInputType.Touch)
+	local is_mouse = (inp.UserInputType == Enum.UserInputType.MouseMovement)
+	if is_touch or is_mouse then
+		if drag.active and drag.target then
+			drag.accum = drag.accum + inp.Delta
+			local t = drag.target
+			t.Position = UDim2.fromOffset(drag.start.X + drag.accum.X, drag.start.Y + drag.accum.Y)
+			if t == main then
+				float.Position = t.Position
+			else
+				main.Position = t.Position
+			end
+		else
+			last_look = os.clock()
+		end
+	end
+end)
+
+UserInputService.InputEnded:Connect(function(inp)
+	if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+		drag.active = false
+		drag.target = nil
+	end
+end)
+
+-- ============================================================
+-- ESP layer (screen-space, sits under the menu)
+-- ============================================================
+local esp_gui = new("ScreenGui", {
+	Name = "OCEL_ESP",
+	ResetOnSpawn = false,
+	IgnoreGuiInset = true,
+	ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+	DisplayOrder = 10,
+}, gui_parent)
+
+local SKEL_MAX = 24
+local visuals = {}
+local weapon_name
+
+local function mk_label(size, color, font, text_size)
+	return new("TextLabel", {
+		Size = size,
+		BackgroundTransparency = 1,
+		Font = font,
+		TextSize = text_size,
+		TextColor3 = color,
+		TextStrokeTransparency = 0.55,
+		TextStrokeColor3 = Color3.fromRGB(0, 0, 0),
+		Text = "",
+		Visible = false,
+		ZIndex = 3,
+		TextXAlignment = Enum.TextXAlignment.Center,
+	}, esp_gui)
+end
+
+local function get_visual(plr)
+	local v = visuals[plr]
+	if v then
+		return v
+	end
+	v = { box = {}, skel = {}, joints = nil, joints_char = nil, joints_t = 0 }
+	for i = 1, 4 do
+		v.box[i] = new("Frame", { BackgroundColor3 = Color3.fromRGB(255, 255, 255), BorderSizePixel = 0, Visible = false, ZIndex = 2 }, esp_gui)
+	end
+	for i = 1, SKEL_MAX do
+		v.skel[i] = new("Frame", { BackgroundColor3 = Color3.fromRGB(225, 228, 236), BorderSizePixel = 0, Visible = false, ZIndex = 2 }, esp_gui)
+	end
+	v.name = mk_label(UDim2.fromOffset(220, 15), Color3.fromRGB(255, 255, 255), F_BOLD, 13)
+	v.weapon = mk_label(UDim2.fromOffset(220, 14), Color3.fromRGB(255, 214, 120), F_MED, 11)
+	v.dist = mk_label(UDim2.fromOffset(120, 13), Color3.fromRGB(175, 184, 205), F_MED, 10)
+	v.hp_bg = new("Frame", { BackgroundColor3 = Color3.fromRGB(15, 17, 22), BorderSizePixel = 0, Size = UDim2.fromOffset(4, 10), Visible = false, ZIndex = 2 }, esp_gui)
+	v.hp_fill = new("Frame", { BackgroundColor3 = Color3.fromRGB(80, 230, 120), BorderSizePixel = 0, Size = UDim2.fromOffset(4, 10), AnchorPoint = Vector2.new(0, 1), Visible = false, ZIndex = 3 }, esp_gui)
+	v.joints_t = 0
+	visuals[plr] = v
+	return v
+end
+
+local aim_ring = new("Frame", {
+	Size = UDim2.fromOffset(24, 24),
+	AnchorPoint = Vector2.new(0.5, 0.5),
+	BackgroundTransparency = 1,
+	Visible = false,
+	ZIndex = 5,
+}, esp_gui)
+new("UICorner", { CornerRadius = UDim.new(1, 0) }, aim_ring)
+new("UIStroke", { Color = C.accent, Thickness = 1.6, Transparency = 0.1 }, aim_ring)
+
+local function draw_line(f, x1, y1, x2, y2, thickness, color)
+	local dx, dy = x2 - x1, y2 - y1
+	local len = math.sqrt(dx * dx + dy * dy)
+	if len < 0.5 then
+		f.Visible = false
+		return
+	end
+	f.Size = UDim2.fromOffset(len, thickness)
+	f.Position = UDim2.fromOffset((x1 + x2) * 0.5, (y1 + y2) * 0.5)
+	f.AnchorPoint = Vector2.new(0.5, 0.5)
+	f.Rotation = math.deg(math.atan2(dy, dx))
+	if color then
+		f.BackgroundColor3 = color
+	end
+	f.Visible = true
+end
+
+local function hide_visual(v)
+	for i = 1, 4 do
+		v.box[i].Visible = false
+	end
+	for i = 1, SKEL_MAX do
+		v.skel[i].Visible = false
+	end
+	v.name.Visible = false
+	v.weapon.Visible = false
+	v.dist.Visible = false
+	v.hp_bg.Visible = false
+	v.hp_fill.Visible = false
+end
+
+local function corners_box(cf, size)
+	local minx, miny, maxx, maxy = math.huge, math.huge, -math.huge, -math.huge
+	local valid = true
+	for ix = -1, 1, 2 do
+		for iy = -1, 1, 2 do
+			for iz = -1, 1, 2 do
+				local w = cf * Vector3.new(size.X * 0.5 * ix, size.Y * 0.5 * iy, size.Z * 0.5 * iz)
+				local sp = cam:WorldToViewportPoint(w)
+				if sp.Z <= 0 then
+					valid = false
+				end
+				if sp.X < minx then minx = sp.X end
+				if sp.X > maxx then maxx = sp.X end
+				if sp.Y < miny then miny = sp.Y end
+				if sp.Y > maxy then maxy = sp.Y end
+			end
+		end
+	end
+	if not valid then
+		local top = cam:WorldToViewportPoint(cf * Vector3.new(0, size.Y * 0.5, 0))
+		local bot = cam:WorldToViewportPoint(cf * Vector3.new(0, -size.Y * 0.5, 0))
+		if top.Z <= 0 or bot.Z <= 0 then
+			return nil
+		end
+		local h = math.abs(bot.Y - top.Y)
+		local w = h * 0.5
+		local cx = (top.X + bot.X) * 0.5
+		minx, maxx, miny, maxy = cx - w, cx + w, top.Y, bot.Y
+	end
+	if maxx - minx > 4000 or maxy - miny > 4000 then
+		return nil
+	end
+	return minx, miny, maxx, maxy
+end
+
+local function part_in_extra(p)
+	return p:FindFirstAncestorOfClass("Accessory") ~= nil
+		or p:FindFirstAncestorOfClass("Accoutrement") ~= nil
+		or p:FindFirstAncestorOfClass("Tool") ~= nil
+end
+
+local function collect_joints(char)
+	local list = {}
+	for _, d in ipairs(char:GetDescendants()) do
+		if d:IsA("JointInstance") then
+			local a, b = d.Part0, d.Part1
+			if a and b and a:IsA("BasePart") and b:IsA("BasePart") then
+				if not part_in_extra(a) and not part_in_extra(b) then
+					list[#list + 1] = { a, b }
+					if #list >= SKEL_MAX then
+						break
+					end
+				end
+			end
+		end
+	end
+	return list
+end
+
+local function update_esp(list)
+	local seen = {}
+	if cfg.esp then
+		for _, t in ipairs(list) do
+			seen[t.plr] = true
+			local v = get_visual(t.plr)
+			local ok, cf, size = pcall(t.char.GetBoundingBox, t.char)
+			local minx, miny, maxx, maxy
+			if ok and cf and size then
+				minx, miny, maxx, maxy = corners_box(cf, size)
+			end
+			if not minx then
+				hide_visual(v)
+			else
+				local cx = (minx + maxx) * 0.5
+				local bh = maxy - miny
+				if cfg.box then
+					draw_line(v.box[1], minx, miny, maxx, miny, 1.2, nil)
+					draw_line(v.box[2], minx, maxy, maxx, maxy, 1.2, nil)
+					draw_line(v.box[3], minx, miny, minx, maxy, 1.2, nil)
+					draw_line(v.box[4], maxx, miny, maxx, maxy, 1.2, nil)
+				else
+					for i = 1, 4 do
+						v.box[i].Visible = false
+					end
+				end
+				if cfg.health then
+					local ratio = math.clamp(t.hum.Health / math.max(t.hum.MaxHealth, 1), 0, 1)
+					local hx = minx - 7
+					v.hp_bg.Position = UDim2.fromOffset(hx, miny)
+					v.hp_bg.Size = UDim2.fromOffset(4, bh)
+					v.hp_bg.Visible = true
+					v.hp_fill.Position = UDim2.fromOffset(hx, maxy)
+					v.hp_fill.Size = UDim2.fromOffset(4, math.max(1, bh * ratio))
+					v.hp_fill.BackgroundColor3 = Color3.fromRGB(255, 82, 82):Lerp(Color3.fromRGB(84, 232, 126), ratio)
+					v.hp_fill.Visible = true
+				else
+					v.hp_bg.Visible = false
+					v.hp_fill.Visible = false
+				end
+				if cfg.name then
+					v.name.AnchorPoint = Vector2.new(0.5, 1)
+					v.name.Position = UDim2.fromOffset(cx, miny - 3)
+					v.name.Text = t.plr.DisplayName
+					v.name.Visible = true
+				else
+					v.name.Visible = false
+				end
+				if cfg.weapon then
+					v.weapon.AnchorPoint = Vector2.new(0.5, 0)
+					v.weapon.Position = UDim2.fromOffset(cx, maxy + 2)
+					v.weapon.Text = weapon_name(t.plr, t.char) or "unarmed"
+					v.weapon.Visible = true
+				else
+					v.weapon.Visible = false
+				end
+				if cfg.distance then
+					v.dist.AnchorPoint = Vector2.new(0.5, 0)
+					v.dist.Position = UDim2.fromOffset(cx, maxy + (cfg.weapon and 15 or 2))
+					local d = (t.hrp.Position - cam.CFrame.Position).Magnitude
+					v.dist.Text = tostring(math.floor(d + 0.5))
+					v.dist.Visible = true
+				else
+					v.dist.Visible = false
+				end
+				local n = 0
+				if cfg.skeleton then
+					local now = os.clock()
+					if v.joints_char ~= t.char or now - v.joints_t > 0.5 then
+						v.joints = collect_joints(t.char)
+						v.joints_char = t.char
+						v.joints_t = now
+					end
+					for _, j in ipairs(v.joints or {}) do
+						if n >= SKEL_MAX then
+							break
+						end
+						local a = cam:WorldToViewportPoint(j[1].Position)
+						local b = cam:WorldToViewportPoint(j[2].Position)
+						if a.Z > 0 and b.Z > 0 then
+							n = n + 1
+							draw_line(v.skel[n], a.X, a.Y, b.X, b.Y, 1.2, nil)
+						end
+					end
+				end
+				for i = n + 1, SKEL_MAX do
+					v.skel[i].Visible = false
+				end
+			end
+		end
+	end
+	for plr, v in pairs(visuals) do
+		if not seen[plr] then
+			hide_visual(v)
+		end
+	end
+end
+
+-- ============================================================
+-- target model
+-- ============================================================
+local function resolve_aim_part(char)
+	if cfg.hit_part == "Head" then
+		local h = char:FindFirstChild("Head")
+		if h and h:IsA("BasePart") then
+			return h
+		end
+	end
+	for _, n in ipairs({ "UpperTorso", "Torso", "HumanoidRootPart" }) do
+		local p = char:FindFirstChild(n)
+		if p and p:IsA("BasePart") then
+			return p
+		end
+	end
+	return nil
+end
+
+weapon_name = function(plr, char)
+	local tool = char:FindFirstChildOfClass("Tool")
+	if tool then
+		return tool.Name
+	end
+	local keys = { "Weapon", "CurrentWeapon", "Equipped", "EquippedItem", "HeldItem", "Item" }
+	for _, src in ipairs({ char, plr }) do
+		for _, k in ipairs(keys) do
+			local ok, v = pcall(function()
+				return src:GetAttribute(k)
+			end)
+			if ok and type(v) == "string" and #v > 0 then
+				return v
+			end
+		end
+	end
+	for _, d in ipairs(char:GetChildren()) do
+		if (d:IsA("StringValue") or d:IsA("ObjectValue")) and string.find(string.lower(d.Name), "weapon", 1, true) then
+			if d.Value ~= nil then
+				return tostring(d.Value)
+			end
+		end
+	end
+	return nil
+end
+
+local function build_targets()
+	local list = {}
+	for _, plr in ipairs(Players:GetPlayers()) do
+		if plr ~= LocalPlayer then
+			local char = plr.Character
+			if char and char.Parent then
+				local hum = char:FindFirstChildOfClass("Humanoid")
+				local hrp = char:FindFirstChild("HumanoidRootPart")
+				if hum and hrp and hum.Health > 0 then
+					local ok_team = true
+					if cfg.team_check then
+						local a, b = LocalPlayer.Team, plr.Team
+						if a ~= nil and b ~= nil and a == b then
+							ok_team = false
+						end
+					end
+					if ok_team then
+						local part = resolve_aim_part(char)
+						if part then
+							list[#list + 1] = { plr = plr, char = char, hum = hum, hrp = hrp, aim = part.Position, part = part }
+						end
+					end
+				end
+			end
+		end
+	end
+	return list
+end
+
+local ray_params = RaycastParams.new()
+ray_params.FilterType = Enum.RaycastFilterType.Exclude
+ray_params.IgnoreWater = true
+
+local function visible_from_cam(pos, target_char)
+	local ex = { cam, target_char }
+	local mychar = LocalPlayer.Character
+	if mychar then
+		ex[#ex + 1] = mychar
+	end
+	ray_params.FilterDescendantsInstances = ex
+	local origin = cam.CFrame.Position
+	local hit = Workspace:Raycast(origin, pos - origin, ray_params)
+	return hit == nil
+end
+
+local function pick_aim(list)
+	if not cfg.silent_aim then
+		return nil
+	end
+	local vp = cam.ViewportSize
+	local center = Vector2.new(vp.X * 0.5, vp.Y * 0.5)
+	local best, best_d, best_sp = nil, cfg.fov, nil
+	for _, t in ipairs(list) do
+		local sp = cam:WorldToViewportPoint(t.aim)
+		if sp.Z > 0 then
+			local d = (Vector2.new(sp.X, sp.Y) - center).Magnitude
+			if d <= best_d then
+				if (not cfg.wall_check) or visible_from_cam(t.aim, t.char) then
+					best, best_d, best_sp = t, d, sp
+				end
+			end
+		end
+	end
+	return best, best_sp
+end
+
+-- ============================================================
+-- chams (enemy hands, optional body, own weapon / viewmodel)
+-- ============================================================
+local hl = {}
+local CHAM_COLORS = {
+	body = Color3.fromRGB(80, 170, 255),
+	hand = Color3.fromRGB(255, 145, 40),
+	weapon = Color3.fromRGB(38, 224, 164),
+	outline = Color3.fromRGB(255, 255, 255),
+}
+
+local function in_viewmodel(part)
+	local cur = part.Parent
+	for _ = 1, 5 do
+		if not cur or cur == cam then
+			break
+		end
+		if string.find(string.lower(cur.Name), "viewmodel", 1, true) then
+			return true
+		end
+		cur = cur.Parent
+	end
+	return false
+end
+
+local function cham_pass(list)
+	local want = {}
+	local function want_part(part, fill)
+		if part and part:IsA("BasePart") then
+			want[part] = fill
+		end
+	end
+	if cfg.body_chams or cfg.hand_chams then
+		for _, t in ipairs(list) do
+			if cfg.body_chams then
+				for _, d in ipairs(t.char:GetDescendants()) do
+					if d:IsA("BasePart") and not part_in_extra(d) then
+						want_part(d, CHAM_COLORS.body)
+					end
+				end
+			end
+			if cfg.hand_chams then
+				for _, name in ipairs({ "LeftHand", "RightHand", "Left Arm", "Right Arm" }) do
+					local p = t.char:FindFirstChild(name)
+					if p and p:IsA("BasePart") then
+						want_part(p, CHAM_COLORS.hand)
+					end
+				end
+			end
+		end
+	end
+	if cfg.weapon_chams then
+		local lc = LocalPlayer.Character
+		if lc then
+			local tool = lc:FindFirstChildOfClass("Tool")
+			if tool then
+				for _, d in ipairs(tool:GetDescendants()) do
+					if d:IsA("BasePart") then
+						want_part(d, CHAM_COLORS.weapon)
+					end
+				end
+			end
+		end
+		if cam then
+			local cpos = cam.CFrame.Position
+			for _, d in ipairs(cam:GetDescendants()) do
+				if d:IsA("BasePart") and d.Transparency < 1 and in_viewmodel(d) then
+					if (d.Position - cpos).Magnitude < 25 then
+						want_part(d, CHAM_COLORS.weapon)
+					end
+				end
+			end
+		end
+	end
+	for part, h in pairs(hl) do
+		if not part.Parent then
+			hl[part] = nil
+		elseif not want[part] then
+			h.Enabled = false
+		end
+	end
+	for part, fill in pairs(want) do
+		local h = hl[part]
+		if not h or h.Parent ~= part then
+			h = Instance.new("Highlight")
+			h.Name = "OCEL_CHAM"
+			h.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+			h.OutlineColor = CHAM_COLORS.outline
+			h.OutlineTransparency = 0
+			h.FillTransparency = 0.3
+			h.Adornee = part
+			h.Parent = part
+			hl[part] = h
+		end
+		h.FillColor = fill
+		h.Enabled = true
+	end
+end
+
+-- ============================================================
+-- remote hooks: silent aim / no spread / shot detection
+-- ============================================================
+local function rewrite_args(args)
+	local changed, saw_dir = false, false
+	local function scrub(v, depth)
+		local ty = typeof(v)
+		if ty == "Vector3" then
+			local m = v.Magnitude
+			if m > 0.0001 and m < 4 then
+				saw_dir = true
+				if cfg.silent_aim and aim_dir then
+					changed = true
+					return aim_dir
+				elseif cfg.no_spread and cam_look.Magnitude > 0.5 then
+					changed = true
+					return cam_look
+				end
+			end
+		elseif ty == "table" and depth > 0 then
+			for k, val in pairs(v) do
+				local nv = scrub(val, depth - 1)
+				if nv ~= val then
+					v[k] = nv
+				end
+			end
+		end
+		return v
+	end
+	for i = 1, args.n do
+		local v = args[i]
+		local ty = typeof(v)
+		if ty == "Vector3" then
+			args[i] = scrub(v, 0)
+		elseif ty == "table" then
+			scrub(v, 2)
+		end
+	end
+	return changed, saw_dir
+end
+
+do
+	local ok = pcall(function()
+		local old
+		old = hookmetamethod(game, "__namecall", function(self, ...)
+			local method = getnamecallmethod()
+			if method == "FireServer" or method == "InvokeServer" then
+				if typeof(self) == "Instance" then
+					local cls = self.ClassName
+					if cls == "RemoteEvent" or cls == "UnreliableRemoteEvent" or cls == "RemoteFunction" then
+						local args = table.pack(...)
+						if cfg.silent_aim or cfg.no_spread then
+							local changed, saw = rewrite_args(args)
+							if saw then
+								last_fire = os.clock()
+							end
+							if changed then
+								return old(self, table.unpack(args, 1, args.n))
+							end
+						end
+					end
+				end
+			end
+			return old(self, ...)
+		end)
+	end)
+	if not ok then
+		warn("[OCEL] namecall hook unavailable — silent aim / no spread disabled")
+	end
+end
+
+-- camera recoil guard: while firing and not actively aiming (no look input),
+-- camera orientation writes are pinned to the last orientation.
+do
+	local ok = pcall(function()
+		local old
+		old = hookmetamethod(game, "__newindex", function(self, key, value)
+			if cfg.no_recoil and key == "CFrame" and typeof(value) == "CFrame" and self == cam then
+				local now = os.clock()
+				if now - last_fire < 0.45 and now - last_look > 0.06 then
+					local cur = self.CFrame
+					value = CFrame.new(value.Position) * (cur - cur.Position)
+				end
+			end
+			return old(self, key, value)
+		end)
+	end)
+	if not ok then
+		warn("[OCEL] newindex hook unavailable — no recoil disabled")
+	end
+end
+
+-- ============================================================
+-- optional FOV ring via executor Drawing lib
+-- ============================================================
+local fov_circle = nil
+do
+	local ok, d = pcall(function()
+		return Drawing
+	end)
+	if ok and type(d) == "table" and type(d.new) == "function" then
+		pcall(function()
+			fov_circle = d.new("Circle")
+			fov_circle.Thickness = 1
+			fov_circle.Color = C.accent
+			fov_circle.Transparency = 0.7
+			fov_circle.Filled = false
+			fov_circle.Visible = true
+		end)
+	end
+end
+
+-- ============================================================
+-- main loop
+-- ============================================================
+Workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(function()
+	cam = Workspace.CurrentCamera
+end)
+
+local esp_accum, cham_accum = 0, 0
+
+RunService.RenderStepped:Connect(function(dt)
+	cam = Workspace.CurrentCamera
+	if not cam then
+		return
+	end
+	local ok_list, list = pcall(build_targets)
+	if not ok_list then
+		return
+	end
+	targets = list
+
+	local t, sp = pick_aim(targets)
+	aim_target = t
+	aim_screen = sp
+	aim_origin = cam.CFrame.Position
+	cam_look = cam.CFrame.LookVector
+	if t and cfg.silent_aim then
+		local d = t.aim - aim_origin
+		aim_dir = (d.Magnitude > 0.05) and d.Unit or nil
+	else
+		aim_dir = nil
+	end
+
+	if t and sp and cfg.silent_aim then
+		aim_ring.Position = UDim2.fromOffset(sp.X, sp.Y)
+		aim_ring.Visible = true
+	else
+		aim_ring.Visible = false
+	end
+
+	if fov_circle then
+		local vp = cam.ViewportSize
+		fov_circle.Position = Vector2.new(vp.X * 0.5, vp.Y * 0.5)
+		fov_circle.Radius = cfg.fov
+		fov_circle.Visible = cfg.silent_aim
+	end
+
+	esp_accum = esp_accum + dt
+	if esp_accum >= 0.02 then
+		esp_accum = 0
+		pcall(update_esp, targets)
+	end
+
+	cham_accum = cham_accum + dt
+	if cham_accum >= 0.15 then
+		cham_accum = 0
+		pcall(cham_pass, targets)
+	end
+end)
+
+
+
+
