@@ -91,13 +91,24 @@ for _, name in ipairs({ "OCEL_HUB", "OCEL_ESP" }) do
 	end
 end
 pcall(function()
+	local roots = {}
+	local wb = Workspace:FindFirstChild("WustBodies")
+	if wb then
+		roots[#roots + 1] = wb
+	end
+	local cam0 = Workspace.CurrentCamera
+	if cam0 then
+		roots[#roots + 1] = cam0
+	end
 	for _, plr in ipairs(Players:GetPlayers()) do
-		local c = plr.Character
-		if c then
-			for _, d in ipairs(c:GetDescendants()) do
-				if d:IsA("Highlight") and d.Name == "OCEL_CHAM" then
-					d:Destroy()
-				end
+		if plr.Character then
+			roots[#roots + 1] = plr.Character
+		end
+	end
+	for _, root in ipairs(roots) do
+		for _, d in ipairs(root:GetDescendants()) do
+			if d:IsA("Highlight") and d.Name == "OCEL_CHAM" then
+				d:Destroy()
 			end
 		end
 	end
@@ -539,6 +550,7 @@ local esp_gui = new("ScreenGui", {
 }, gui_parent)
 
 local SKEL_MAX = 24
+local MIN_BOX_H = 30 -- px: minimum on-screen box height (distant targets)
 local visuals = {}
 local weapon_name
 
@@ -795,6 +807,15 @@ local function update_esp(list)
 				if not minx then
 					hide_visual(v)
 				else
+					-- distant players shrink to a few pixels: keep the box readable by
+					-- scaling it up around its center (aspect preserved, height >= MIN_BOX_H)
+					local bh0, bw0 = maxy - miny, maxx - minx
+					if bh0 < MIN_BOX_H then
+						local k = MIN_BOX_H / bh0
+						local ccx, ccy = (minx + maxx) * 0.5, (miny + maxy) * 0.5
+						local hw, hh = bw0 * 0.5 * k, bh0 * 0.5 * k
+						minx, maxx, miny, maxy = ccx - hw, ccx + hw, ccy - hh, ccy + hh
+					end
 					local cx = (minx + maxx) * 0.5
 					local bh = maxy - miny
 					if cfg.box then
@@ -821,9 +842,14 @@ local function update_esp(list)
 						v.hp_bg.Visible = false
 						v.hp_fill.Visible = false
 					end
+					-- labels follow the box height so a far target never looks like a
+					-- tiny body under a giant name
+					local name_sz = math.clamp(math.floor(bh * 0.34 + 0.5), 9, 14)
+					local small_sz = math.clamp(math.floor(bh * 0.27 + 0.5), 8, 11)
 					if cfg.name then
 						v.name.AnchorPoint = Vector2.new(0.5, 1)
 						v.name.Position = UDim2.fromOffset(cx, miny - 3)
+						v.name.TextSize = name_sz
 						v.name.Text = t.name
 						v.name.TextColor3 = t.sleeping and Color3.fromRGB(160, 190, 255) or Color3.fromRGB(255, 255, 255)
 						v.name.Visible = true
@@ -833,6 +859,7 @@ local function update_esp(list)
 					if cfg.weapon then
 						v.weapon.AnchorPoint = Vector2.new(0.5, 0)
 						v.weapon.Position = UDim2.fromOffset(cx, maxy + 2)
+						v.weapon.TextSize = small_sz
 						v.weapon.Text = t.weapon or "—"
 						v.weapon.Visible = true
 					else
@@ -840,7 +867,8 @@ local function update_esp(list)
 					end
 					if cfg.distance then
 						v.dist.AnchorPoint = Vector2.new(0.5, 0)
-						v.dist.Position = UDim2.fromOffset(cx, maxy + (cfg.weapon and 15 or 2))
+						v.dist.Position = UDim2.fromOffset(cx, maxy + (cfg.weapon and (small_sz + 4) or 2))
+						v.dist.TextSize = small_sz
 						local d = (t.hrp.Position - cam.CFrame.Position).Magnitude
 						v.dist.Text = tostring(math.floor(d + 0.5))
 						v.dist.Visible = true
@@ -1068,7 +1096,7 @@ local function build_targets()
 					maxhp = maxhp,
 					name = name,
 					weapon = weapon,
-					sleeping = lying and plr == nil,
+					sleeping = lying,
 				}
 			end
 		end
@@ -1185,17 +1213,67 @@ local CHAM_COLORS = {
 	weapon = Color3.fromRGB(38, 224, 164),
 	outline = Color3.fromRGB(255, 255, 255),
 }
+local ARM_NAMES = {
+	LeftUpperArm = true, LeftLowerArm = true, LeftHand = true,
+	RightUpperArm = true, RightLowerArm = true, RightHand = true,
+	["Left Arm"] = true, ["Right Arm"] = true,
+}
 
-local function in_viewmodel(part)
-	local cur = part.Parent
-	for _ = 1, 5 do
-		if not cur or cur == cam then
-			break
+-- Highlights live in one workspace folder with Adornee = part. Parenting them to the
+-- part itself does not render reliably for viewmodel parts sitting inside the Camera.
+local cham_folder = nil
+local function get_cham_folder()
+	if cham_folder and cham_folder.Parent then
+		return cham_folder
+	end
+	local f = Workspace:FindFirstChild("OCEL_CHAMS")
+	if f then
+		f:Destroy()
+	end
+	f = Instance.new("Folder")
+	f.Name = "OCEL_CHAMS"
+	f.Parent = Workspace
+	cham_folder = f
+	return f
+end
+
+local function cam_owned(part)
+	if not cam then
+		return false
+	end
+	local cur = part
+	for _ = 1, 8 do
+		cur = cur.Parent
+		if not cur then
+			return false
 		end
-		if string.find(string.lower(cur.Name), "viewmodel", 1, true) then
+		if cur == cam then
 			return true
 		end
-		cur = cur.Parent
+	end
+	return false
+end
+
+-- a part as the local player currently sees it (first-person / viewmodel visibility
+-- is switched through LocalTransparencyModifier every frame by the game)
+local function seen_part(p)
+	return p and p:IsA("BasePart") and p.Transparency < 1 and p.LocalTransparencyModifier < 0.5
+end
+
+local function is_arm_part(p)
+	if ARM_NAMES[p.Name] then
+		return true
+	end
+	local par = p.Parent
+	for _ = 1, 4 do
+		if not par or par == Workspace or par == cam then
+			break
+		end
+		local n = string.lower(par.Name)
+		if string.find(n, "arm", 1, true) or string.find(n, "hand", 1, true) then
+			return true
+		end
+		par = par.Parent
 	end
 	return false
 end
@@ -1207,6 +1285,9 @@ local function cham_pass(list)
 			want[part] = fill
 		end
 	end
+	local bodies_folder = Workspace:FindFirstChild("WustBodies")
+
+	-- enemies: hands (+ optional full body) on the real Wust bodies
 	if cfg.body_chams or cfg.hand_chams then
 		for _, t in ipairs(list) do
 			if cfg.body_chams then
@@ -1226,31 +1307,73 @@ local function cham_pass(list)
 			end
 		end
 	end
-	if cfg.weapon_chams then
-		local lc = LocalPlayer.Character
-		if lc then
-			local tool = lc:FindFirstChildOfClass("Tool")
-			if tool then
-				for _, d in ipairs(tool:GetDescendants()) do
-					if d:IsA("BasePart") then
-						want_part(d, CHAM_COLORS.weapon)
+
+	-- own hands: Wust draws first-person arms from the local body (RobloxBody_local)
+	-- in "fp" mode, so only the arm parts the game currently keeps visible are tinted
+	if cfg.hand_chams then
+		if bodies_folder then
+			local own = bodies_folder:FindFirstChild("RobloxBody_local") or bodies_folder:FindFirstChild("WustBody_local")
+			if own then
+				for _, d in ipairs(own:GetDescendants()) do
+					if seen_part(d) and is_arm_part(d) and not part_in_extra(d) then
+						want_part(d, CHAM_COLORS.hand)
 					end
 				end
 			end
 		end
-		if cam then
-			local cpos = cam.CFrame.Position
-			for _, d in ipairs(cam:GetDescendants()) do
-				if d:IsA("BasePart") and d.Transparency < 1 and in_viewmodel(d) then
-					if (d.Position - cpos).Magnitude < 25 then
-						want_part(d, CHAM_COLORS.weapon)
-					end
+		local ch = LocalPlayer.Character
+		if ch then
+			for _, d in ipairs(ch:GetDescendants()) do
+				if seen_part(d) and is_arm_part(d) and not part_in_extra(d) then
+					want_part(d, CHAM_COLORS.hand)
 				end
 			end
 		end
 	end
+
+	-- own weapon
+	if cfg.weapon_chams and cam then
+		local cpos = cam.CFrame.Position
+		-- 1) anything attached to the camera (WustViewmodel, weapon viewmodel rigs, arms rigs)
+		for _, d in ipairs(cam:GetDescendants()) do
+			if seen_part(d) and cam_owned(d) and (d.Position - cpos).Magnitude < 16 then
+				if cfg.hand_chams and is_arm_part(d) then
+					want_part(d, CHAM_COLORS.hand)
+				else
+					want_part(d, CHAM_COLORS.weapon)
+				end
+			end
+		end
+		-- 2) held item models the engine parents to workspace.WustBodies
+		--    (own item is the one next to the camera; enemy held items are far away)
+		if bodies_folder then
+			for _, m in ipairs(bodies_folder:GetChildren()) do
+				local n = m.Name
+				if not string.match(n, "^RobloxBody_") and not string.match(n, "^WustBody_") then
+					for _, d in ipairs(m:GetDescendants()) do
+						if seen_part(d) and (d.Position - cpos).Magnitude < 14 then
+							want_part(d, CHAM_COLORS.weapon)
+						end
+					end
+				end
+			end
+		end
+		-- 3) classic Roblox Tool, in case the game falls back to one
+		local ch = LocalPlayer.Character
+		local tool = ch and ch:FindFirstChildOfClass("Tool")
+		if tool then
+			for _, d in ipairs(tool:GetDescendants()) do
+				if d:IsA("BasePart") then
+					want_part(d, CHAM_COLORS.weapon)
+				end
+			end
+		end
+	end
+
+	local folder = get_cham_folder()
 	for part, h in pairs(hl) do
 		if not part.Parent then
+			h:Destroy()
 			hl[part] = nil
 		elseif not want[part] then
 			h.Enabled = false
@@ -1258,7 +1381,10 @@ local function cham_pass(list)
 	end
 	for part, fill in pairs(want) do
 		local h = hl[part]
-		if not h or h.Parent ~= part then
+		if not h or h.Parent ~= folder then
+			if h then
+				h:Destroy()
+			end
 			h = Instance.new("Highlight")
 			h.Name = "OCEL_CHAM"
 			h.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
@@ -1266,9 +1392,10 @@ local function cham_pass(list)
 			h.OutlineTransparency = 0
 			h.FillTransparency = 0.3
 			h.Adornee = part
-			h.Parent = part
+			h.Parent = folder
 			hl[part] = h
 		end
+		h.Adornee = part
 		h.FillColor = fill
 		h.Enabled = true
 	end
