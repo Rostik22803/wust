@@ -885,6 +885,62 @@ task.spawn(function()
             end
         end
     end
+
+    -- World ESP: Bots, Sleepers, Loot
+    for _, t in pairs(WorldESPCache) do t.Visible = false end
+    if Config.ESP.Enabled then
+        if Config.ESP.Bots then
+            for _, bot in ipairs(WorldTargets.Bots) do
+                local root = bot:FindFirstChild("HumanoidRootPart") or bot.PrimaryPart
+                if root then
+                    local dist = (root.Position - Camera.CFrame.Position).Magnitude
+                    local pos, onScreen = Camera:WorldToViewportPoint(root.Position)
+                    if onScreen and pos.Z > 0.1 and dist <= Config.ESP.MaxDistance then
+                        local t = getWorldText(bot, Config.ESP.BotColor)
+                        if t then
+                            t.Visible = true
+                            t.Text = string.format("[BOT] %s [%dm]", bot.Name, math.floor(dist))
+                            t.Position = Vector2.new(pos.X, pos.Y)
+                        end
+                    end
+                end
+            end
+        end
+        if Config.ESP.Sleepers then
+            for _, slp in ipairs(WorldTargets.Sleepers) do
+                local root = slp:FindFirstChild("HumanoidRootPart") or slp.PrimaryPart
+                if root then
+                    local dist = (root.Position - Camera.CFrame.Position).Magnitude
+                    local pos, onScreen = Camera:WorldToViewportPoint(root.Position)
+                    if onScreen and pos.Z > 0.1 and dist <= Config.ESP.MaxDistance then
+                        local t = getWorldText(slp, Config.ESP.SleeperColor)
+                        if t then
+                            t.Visible = true
+                            t.Text = string.format("[SLEEPER] %s [%dm]", slp.Name, math.floor(dist))
+                            t.Position = Vector2.new(pos.X, pos.Y)
+                        end
+                    end
+                end
+            end
+        end
+        if Config.ESP.Loot then
+            for _, item in ipairs(WorldTargets.Loot) do
+                if item.Part and item.Part.Parent then
+                    local dist = (item.Part.Position - Camera.CFrame.Position).Magnitude
+                    local pos, onScreen = Camera:WorldToViewportPoint(item.Part.Position)
+                    if onScreen and pos.Z > 0.1 and dist <= Config.ESP.LootDistance then
+                        local t = getWorldText(item.Model, Config.ESP.LootColor)
+                        if t then
+                            t.Visible = true
+                            t.Text = string.format("[%s] %s [%dm]", item.Category, item.Model.Name, math.floor(dist))
+                            t.Position = Vector2.new(pos.X, pos.Y)
+                        end
+                    end
+                end
+            end
+        end
+    end
+    end)
 end)
 
 -- Bullet Tracer
@@ -926,7 +982,25 @@ local function applyChamsToModel(model, enabled, color, material, transparency)
 end
 
 -- Main Render Loop
+local WorldESPCache = {}
+local function getWorldText(key, color)
+    if not hasDrawing then return nil end
+    if not WorldESPCache[key] then
+        local t = Drawing.new("Text")
+        t.Size = 13
+        t.Center = true
+        t.Outline = true
+        t.Color = color
+        t.Visible = false
+        WorldESPCache[key] = t
+    end
+    return WorldESPCache[key]
+end
+
 RunService.RenderStepped:Connect(function()
+    Camera = Workspace.CurrentCamera
+    if not Camera then return end
+    pcall(function()
     -- FOV Circle
     if FOVCircle then
         FOVCircle.Visible = Config.AIM.ShowFOV and (Config.AIM.Aimbot or Config.AIM.SilentAim)
@@ -1066,7 +1140,7 @@ RunService.RenderStepped:Connect(function()
 
         local dist = (root.Position - Camera.CFrame.Position).Magnitude
         local pos, onScreen = Camera:WorldToViewportPoint(root.Position)
-        if not onScreen or dist > Config.ESP.MaxDistance then
+        if not onScreen or pos.Z <= 0.1 or dist > Config.ESP.MaxDistance then
             hideESP(esp)
             updateIconBillboard(char, false, "")
             continue
@@ -1129,4 +1203,60 @@ RunService.RenderStepped:Connect(function()
             end
         end
     end
+
+    -- World ESP: Bots, Sleepers, Loot
+    for _, t in pairs(WorldESPCache) do t.Visible = false end
+    if Config.ESP.Enabled then
+        if Config.ESP.Bots then
+            for _, bot in ipairs(WorldTargets.Bots) do
+                local root = bot:FindFirstChild("HumanoidRootPart") or bot.PrimaryPart
+                if root then
+                    local dist = (root.Position - Camera.CFrame.Position).Magnitude
+                    local pos, onScreen = Camera:WorldToViewportPoint(root.Position)
+                    if onScreen and pos.Z > 0.1 and dist <= Config.ESP.MaxDistance then
+                        local t = getWorldText(bot, Config.ESP.BotColor)
+                        if t then
+                            t.Visible = true
+                            t.Text = string.format("[BOT] %s [%dm]", bot.Name, math.floor(dist))
+                            t.Position = Vector2.new(pos.X, pos.Y)
+                        end
+                    end
+                end
+            end
+        end
+        if Config.ESP.Sleepers then
+            for _, slp in ipairs(WorldTargets.Sleepers) do
+                local root = slp:FindFirstChild("HumanoidRootPart") or slp.PrimaryPart
+                if root then
+                    local dist = (root.Position - Camera.CFrame.Position).Magnitude
+                    local pos, onScreen = Camera:WorldToViewportPoint(root.Position)
+                    if onScreen and pos.Z > 0.1 and dist <= Config.ESP.MaxDistance then
+                        local t = getWorldText(slp, Config.ESP.SleeperColor)
+                        if t then
+                            t.Visible = true
+                            t.Text = string.format("[SLEEPER] %s [%dm]", slp.Name, math.floor(dist))
+                            t.Position = Vector2.new(pos.X, pos.Y)
+                        end
+                    end
+                end
+            end
+        end
+        if Config.ESP.Loot then
+            for _, item in ipairs(WorldTargets.Loot) do
+                if item.Part and item.Part.Parent then
+                    local dist = (item.Part.Position - Camera.CFrame.Position).Magnitude
+                    local pos, onScreen = Camera:WorldToViewportPoint(item.Part.Position)
+                    if onScreen and pos.Z > 0.1 and dist <= Config.ESP.LootDistance then
+                        local t = getWorldText(item.Model, Config.ESP.LootColor)
+                        if t then
+                            t.Visible = true
+                            t.Text = string.format("[%s] %s [%dm]", item.Category, item.Model.Name, math.floor(dist))
+                            t.Position = Vector2.new(pos.X, pos.Y)
+                        end
+                    end
+                end
+            end
+        end
+    end
+    end)
 end)
