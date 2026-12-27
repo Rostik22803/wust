@@ -1466,8 +1466,23 @@ local function spawn_tracer(dir)
 	end)
 end
 
+local function is_shot_remote(rem)
+	local n = string.lower(rem.Name)
+	for _, bad in ipairs({ "look", "cam", "move", "step", "ping", "sync", "turn", "head", "tilt", "lean", "stance", "crouch", "prone", "sprint", "jump", "input", "equip", "reload", "aim" }) do
+		if string.find(n, bad, 1, true) then
+			return false
+		end
+	end
+	for _, good in ipairs({ "fire", "shoot", "shot", "bullet", "gun", "weapon", "hit", "ray", "cast", "projectile", "attack", "dmg", "damage" }) do
+		if string.find(n, good, 1, true) then
+			return true
+		end
+	end
+	return nil
+end
+
 local function rewrite_args(args)
-	local changed, saw_dir, shot_dir = false, false, nil
+	local changed, saw_dir, saw_origin, shot_dir = false, false, false, nil
 	local function scrub(v, depth)
 		local ty = typeof(v)
 		if ty == "Vector3" then
@@ -1484,7 +1499,11 @@ local function rewrite_args(args)
 					shot_dir = cam_look
 					return cam_look
 				end
+			elseif m >= 4 then
+				saw_origin = true
 			end
+		elseif ty == "CFrame" then
+			saw_origin = true
 		elseif ty == "table" and depth > 0 then
 			for k, val in pairs(v) do
 				local nv = scrub(val, depth - 1)
@@ -1498,13 +1517,13 @@ local function rewrite_args(args)
 	for i = 1, args.n do
 		local v = args[i]
 		local ty = typeof(v)
-		if ty == "Vector3" then
+		if ty == "Vector3" or ty == "CFrame" then
 			args[i] = scrub(v, 0)
 		elseif ty == "table" then
 			scrub(v, 2)
 		end
 	end
-	return changed, saw_dir, shot_dir
+	return changed, saw_dir, saw_origin, shot_dir
 end
 
 do
@@ -1518,11 +1537,15 @@ do
 					if cls == "RemoteEvent" or cls == "UnreliableRemoteEvent" or cls == "RemoteFunction" then
 						local args = table.pack(...)
 						if cfg.silent_aim or cfg.no_spread or cfg.bullet_tracer then
-							local changed, saw, shot_dir = rewrite_args(args)
+							local changed, saw, saw_origin, shot_dir = rewrite_args(args)
 							if saw then
-								last_fire = os.clock()
-								if cfg.bullet_tracer and shot_dir then
-									task.defer(spawn_tracer, shot_dir)
+								local rem_flag = is_shot_remote(self)
+								local is_shot = (rem_flag == true) or (rem_flag == nil and saw_origin)
+								if is_shot then
+									last_fire = os.clock()
+									if cfg.bullet_tracer and shot_dir then
+										task.defer(spawn_tracer, shot_dir)
+									end
 								end
 							end
 							if changed then
