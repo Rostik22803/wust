@@ -20,6 +20,7 @@ local cfg = {
 	body_chams = false,
 	hand_chams = true,
 	weapon_chams = true,
+	bullet_tracer = true,
 	silent_aim = true,
 	no_spread = true,
 	no_recoil = true,
@@ -453,6 +454,7 @@ add_toggle(pages[3], 144, "Name", "name")
 add_toggle(pages[3], 180, "Weapon", "weapon")
 add_toggle(pages[3], 216, "Sleepers", "sleepers")
 add_toggle(pages[3], 252, "Distance", "distance")
+add_toggle(pages[3], 288, "Bullet Tracer", "bullet_tracer")
 
 -- page 4 — CHAM
 add_toggle(pages[4], 0, "Body Chams", "body_chams")
@@ -591,16 +593,6 @@ local function get_visual(plr)
 	visuals[plr] = v
 	return v
 end
-
-local aim_ring = new("Frame", {
-	Size = UDim2.fromOffset(24, 24),
-	AnchorPoint = Vector2.new(0.5, 0.5),
-	BackgroundTransparency = 1,
-	Visible = false,
-	ZIndex = 5,
-}, esp_gui)
-new("UICorner", { CornerRadius = UDim.new(1, 0) }, aim_ring)
-new("UIStroke", { Color = C.accent, Thickness = 1.6, Transparency = 0.1 }, aim_ring)
 
 local function draw_line(f, x1, y1, x2, y2, thickness, color)
 	local dx, dy = x2 - x1, y2 - y1
@@ -1256,8 +1248,14 @@ end
 
 -- a part as the local player currently sees it (first-person / viewmodel visibility
 -- is switched through LocalTransparencyModifier every frame by the game)
-local function seen_part(p)
-	return p and p:IsA("BasePart") and p.Transparency < 1 and p.LocalTransparencyModifier < 0.5
+local function seen_part(p, ignore_ltm)
+	if not (p and p:IsA("BasePart") and p.Transparency < 1) then
+		return false
+	end
+	if ignore_ltm then
+		return true
+	end
+	return p.LocalTransparencyModifier < 0.5
 end
 
 local function is_arm_part(p)
@@ -1331,27 +1329,29 @@ local function cham_pass(list)
 		end
 	end
 
-	-- own weapon
-	if cfg.weapon_chams and cam then
+	-- own weapon & viewmodel arms
+	if (cfg.weapon_chams or cfg.hand_chams) and cam then
 		local cpos = cam.CFrame.Position
 		-- 1) anything attached to the camera (WustViewmodel, weapon viewmodel rigs, arms rigs)
 		for _, d in ipairs(cam:GetDescendants()) do
-			if seen_part(d) and cam_owned(d) and (d.Position - cpos).Magnitude < 16 then
-				if cfg.hand_chams and is_arm_part(d) then
-					want_part(d, CHAM_COLORS.hand)
-				else
+			if seen_part(d, true) and cam_owned(d) and (d.Position - cpos).Magnitude < 16 then
+				if is_arm_part(d) then
+					if cfg.hand_chams then
+						want_part(d, CHAM_COLORS.hand)
+					end
+				elseif cfg.weapon_chams then
 					want_part(d, CHAM_COLORS.weapon)
 				end
 			end
 		end
 		-- 2) held item models the engine parents to workspace.WustBodies
 		--    (own item is the one next to the camera; enemy held items are far away)
-		if bodies_folder then
+		if cfg.weapon_chams and bodies_folder then
 			for _, m in ipairs(bodies_folder:GetChildren()) do
 				local n = m.Name
 				if not string.match(n, "^RobloxBody_") and not string.match(n, "^WustBody_") then
 					for _, d in ipairs(m:GetDescendants()) do
-						if seen_part(d) and (d.Position - cpos).Magnitude < 14 then
+						if seen_part(d, true) and (d.Position - cpos).Magnitude < 14 then
 							want_part(d, CHAM_COLORS.weapon)
 						end
 					end
@@ -1359,12 +1359,14 @@ local function cham_pass(list)
 			end
 		end
 		-- 3) classic Roblox Tool, in case the game falls back to one
-		local ch = LocalPlayer.Character
-		local tool = ch and ch:FindFirstChildOfClass("Tool")
-		if tool then
-			for _, d in ipairs(tool:GetDescendants()) do
-				if d:IsA("BasePart") then
-					want_part(d, CHAM_COLORS.weapon)
+		if cfg.weapon_chams then
+			local ch = LocalPlayer.Character
+			local tool = ch and ch:FindFirstChildOfClass("Tool")
+			if tool then
+				for _, d in ipairs(tool:GetDescendants()) do
+					if d:IsA("BasePart") then
+						want_part(d, CHAM_COLORS.weapon)
+					end
 				end
 			end
 		end
@@ -1372,11 +1374,9 @@ local function cham_pass(list)
 
 	local folder = get_cham_folder()
 	for part, h in pairs(hl) do
-		if not part.Parent then
+		if not part.Parent or not want[part] then
 			h:Destroy()
 			hl[part] = nil
-		elseif not want[part] then
-			h.Enabled = false
 		end
 	end
 	for part, fill in pairs(want) do
@@ -1404,19 +1404,84 @@ end
 -- ============================================================
 -- remote hooks: silent aim / no spread / shot detection
 -- ============================================================
+local tracer_folder = nil
+local function get_tracer_folder()
+	if tracer_folder and tracer_folder.Parent then
+		return tracer_folder
+	end
+	local f = Workspace:FindFirstChild("OCEL_TRACERS")
+	if f then
+		f:Destroy()
+	end
+	f = Instance.new("Folder")
+	f.Name = "OCEL_TRACERS"
+	f.Parent = Workspace
+	tracer_folder = f
+	return f
+end
+
+local function spawn_tracer(dir)
+	if not cfg.bullet_tracer or not cam or not dir or dir.Magnitude < 0.01 then
+		return
+	end
+	local origin = cam.CFrame.Position - Vector3.new(0, 0.25, 0)
+	local unit = dir.Unit
+	local rp = RaycastParams.new()
+	rp.FilterType = Enum.RaycastFilterType.Exclude
+	local excl = { cam, get_tracer_folder() }
+	if LocalPlayer.Character then
+		table.insert(excl, LocalPlayer.Character)
+	end
+	if cham_folder then
+		table.insert(excl, cham_folder)
+	end
+	rp.FilterDescendantsInstances = excl
+	local res = Workspace:Raycast(origin, unit * 600, rp)
+	local end_pos = res and res.Position or (origin + unit * 600)
+	local dist = (end_pos - origin).Magnitude
+	if dist < 0.5 then
+		return
+	end
+	local beam = Instance.new("Part")
+	beam.Name = "OCEL_TRACER"
+	beam.Anchored = true
+	beam.CanCollide = false
+	beam.CanQuery = false
+	beam.CanTouch = false
+	beam.CastShadow = false
+	beam.Material = Enum.Material.Neon
+	beam.Color = C.accent
+	beam.Transparency = 0.1
+	beam.Size = Vector3.new(0.08, 0.08, dist)
+	beam.CFrame = CFrame.lookAt(origin, end_pos) * CFrame.new(0, 0, -dist * 0.5)
+	beam.Parent = get_tracer_folder()
+	local tw = TweenService:Create(beam, TweenInfo.new(0.35, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+		Transparency = 1,
+	})
+	tw:Play()
+	task.delay(0.38, function()
+		if beam and beam.Parent then
+			beam:Destroy()
+		end
+	end)
+end
+
 local function rewrite_args(args)
-	local changed, saw_dir = false, false
+	local changed, saw_dir, shot_dir = false, false, nil
 	local function scrub(v, depth)
 		local ty = typeof(v)
 		if ty == "Vector3" then
 			local m = v.Magnitude
 			if m > 0.0001 and m < 4 then
 				saw_dir = true
+				shot_dir = v
 				if cfg.silent_aim and aim_dir then
 					changed = true
+					shot_dir = aim_dir
 					return aim_dir
 				elseif cfg.no_spread and cam_look.Magnitude > 0.5 then
 					changed = true
+					shot_dir = cam_look
 					return cam_look
 				end
 			end
@@ -1439,7 +1504,7 @@ local function rewrite_args(args)
 			scrub(v, 2)
 		end
 	end
-	return changed, saw_dir
+	return changed, saw_dir, shot_dir
 end
 
 do
@@ -1452,10 +1517,13 @@ do
 					local cls = self.ClassName
 					if cls == "RemoteEvent" or cls == "UnreliableRemoteEvent" or cls == "RemoteFunction" then
 						local args = table.pack(...)
-						if cfg.silent_aim or cfg.no_spread then
-							local changed, saw = rewrite_args(args)
+						if cfg.silent_aim or cfg.no_spread or cfg.bullet_tracer then
+							local changed, saw, shot_dir = rewrite_args(args)
 							if saw then
 								last_fire = os.clock()
+								if cfg.bullet_tracer and shot_dir then
+									task.defer(spawn_tracer, shot_dir)
+								end
 							end
 							if changed then
 								return old(self, table.unpack(args, 1, args.n))
@@ -1573,13 +1641,6 @@ local function on_render_step(dt)
 		local cur = cam.CFrame
 		local want = CFrame.lookAt(cur.Position, pred_pos)
 		cam.CFrame = cur:Lerp(want, math.clamp(dt * cfg.cam_smooth, 0, 1))
-	end
-
-	if t and sp and (cfg.silent_aim or cfg.cam_aim) then
-		aim_ring.Position = UDim2.fromOffset(sp.X, sp.Y)
-		aim_ring.Visible = true
-	else
-		aim_ring.Visible = false
 	end
 
 	if fov_circle then
