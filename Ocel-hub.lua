@@ -851,13 +851,20 @@ local function applyFPSBoost()
     end
 end
 
--- 7. Main Render Loop
+-- 7. Main Render Loop (lightweight, no per-frame allocations/scans)
+local LastESPUpdate = 0
+local LastChamsUpdate = 0
+
+local function refreshAllQuickButtons()
+    syncQuickButton("Aimbot", "AIM", UDim2.new(1, -104, 0, 60), function() return State.Aim.Aimbot end, function(v) State.Aim.Aimbot = v; refreshAllQuickButtons() end)
+    syncQuickButton("SilentAim", "SILENT", UDim2.new(1, -104, 0, 102), function() return State.Aim.SilentAim end, function(v) State.Aim.SilentAim = v; refreshAllQuickButtons() end)
+    syncQuickButton("FreeCam", "FREECAM", UDim2.new(1, -104, 0, 144), function() return State.Misc.FreeCam end, function(v) State.Misc.FreeCam = v; refreshAllQuickButtons() end)
+    syncQuickButton("TriggerBot", "TRIGGER", UDim2.new(1, -104, 0, 186), function() return State.Aim.TriggerBot end, function(v) State.Aim.TriggerBot = v; refreshAllQuickButtons() end)
+end
+refreshAllQuickButtons()
+
 RunService.RenderStepped:Connect(function(dt)
-    -- Sync external quick buttons
-    syncQuickButton("Aimbot", "AIM", UDim2.new(1, -104, 0, 60), function() return State.Aim.Aimbot end, function(v) State.Aim.Aimbot = v end)
-    syncQuickButton("SilentAim", "SILENT", UDim2.new(1, -104, 0, 102), function() return State.Aim.SilentAim end, function(v) State.Aim.SilentAim = v end)
-    syncQuickButton("FreeCam", "FREECAM", UDim2.new(1, -104, 0, 144), function() return State.Misc.FreeCam end, function(v) State.Misc.FreeCam = v end)
-    syncQuickButton("TriggerBot", "TRIGGER", UDim2.new(1, -104, 0, 186), function() return State.Aim.TriggerBot end, function(v) State.Aim.TriggerBot = v end)
+    local now = os.clock()
 
     -- FOV Circle
     if FOVCircle then
@@ -897,25 +904,42 @@ RunService.RenderStepped:Connect(function(dt)
     if State.Misc.CustomFOV and not State.Misc.FreeCam then
         Camera.FieldOfView = State.Misc.FOVValue
     end
-    applyFPSBoost()
-    stepFreeCam(dt)
+    if State.Misc.BoostFPS then
+        applyFPSBoost()
+    end
+    if State.Misc.FreeCam or FreeCamEnabled then
+        stepFreeCam(dt)
+    end
 
-    -- ESP & Chams (throttled 20 Hz to prevent 1 FPS)
-    if os.clock() - (LastESPUpdate or 0) >= 0.05 then
-        LastESPUpdate = os.clock()
+    -- ESP (throttled 20 Hz, only when enabled)
+    if State.ESP.Enabled and now - LastESPUpdate >= 0.05 then
+        LastESPUpdate = now
+        updateESP()
+    elseif not State.ESP.Enabled and next(ESPCache) ~= nil then
         updateESP()
     end
-    for _, t in ipairs(getValidTargets()) do
-        applyHighlight(t.model, "OcelEnemyCham", State.Chams.EnemyColor, State.Chams.EnemyMaterial, State.Chams.Enemies)
-    end
-    local vm = Camera:FindFirstChildOfClass("Model")
-    if vm then
-        applyHighlight(vm, "OcelHandsCham", State.Chams.HandsColor, State.Chams.HandsMaterial, State.Chams.Hands)
-    end
-    local char = LocalPlayer.Character
-    local tool = char and char:FindFirstChildOfClass("Tool")
-    if tool then
-        applyHighlight(tool, "OcelWeaponCham", State.Chams.WeaponColor, State.Chams.WeaponMaterial, State.Chams.Weapon)
+
+    -- Chams (throttled 4 Hz, only when enabled)
+    if now - LastChamsUpdate >= 0.25 then
+        LastChamsUpdate = now
+        if State.Chams.Enemies then
+            for _, t in ipairs(getValidTargets()) do
+                applyHighlight(t.model, "OcelEnemyCham", State.Chams.EnemyColor, State.Chams.EnemyMaterial, true)
+            end
+        end
+        if State.Chams.Hands then
+            local vm = Camera:FindFirstChildOfClass("Model")
+            if vm then
+                applyHighlight(vm, "OcelHandsCham", State.Chams.HandsColor, State.Chams.HandsMaterial, true)
+            end
+        end
+        if State.Chams.Weapon then
+            local char = LocalPlayer.Character
+            local tool = char and char:FindFirstChildOfClass("Tool")
+            if tool then
+                applyHighlight(tool, "OcelWeaponCham", State.Chams.WeaponColor, State.Chams.WeaponMaterial, true)
+            end
+        end
     end
 end)
 
