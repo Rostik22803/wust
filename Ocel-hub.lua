@@ -155,14 +155,15 @@ new("TextLabel", {
 	TextXAlignment = Enum.TextXAlignment.Left,
 	Text = '<font color="#26e0a4">OCEL</font> HUB',
 }, header)
-new("TextLabel", {
-	Size = UDim2.fromOffset(200, 14),
+local subtitle = new("TextLabel", {
+	Size = UDim2.fromOffset(230, 14),
 	Position = UDim2.fromOffset(15, 24),
 	BackgroundTransparency = 1,
 	Font = F_MED,
 	TextSize = 10,
 	TextColor3 = C.muted,
 	TextXAlignment = Enum.TextXAlignment.Left,
+	TextTruncate = Enum.TextTruncate.AtEnd,
 	Text = "wust · mobile suite",
 }, header)
 local min_btn = new("TextButton", {
@@ -655,6 +656,27 @@ local function corners_box(cf, size)
 	return minx, miny, maxx, maxy
 end
 
+local BODY_PART_NAMES = {
+	"Head", "UpperTorso", "LowerTorso",
+	"LeftUpperArm", "LeftLowerArm", "LeftHand",
+	"RightUpperArm", "RightLowerArm", "RightHand",
+	"LeftUpperLeg", "LeftLowerLeg", "LeftFoot",
+	"RightUpperLeg", "RightLowerLeg", "RightFoot",
+}
+local R6_PART_NAMES = { "Head", "Torso", "Left Arm", "Right Arm", "Left Leg", "Right Leg" }
+local SKEL_EDGES = {
+	{ "Head", "UpperTorso" }, { "UpperTorso", "LowerTorso" },
+	{ "UpperTorso", "LeftUpperArm" }, { "LeftUpperArm", "LeftLowerArm" }, { "LeftLowerArm", "LeftHand" },
+	{ "UpperTorso", "RightUpperArm" }, { "RightUpperArm", "RightLowerArm" }, { "RightLowerArm", "RightHand" },
+	{ "LowerTorso", "LeftUpperLeg" }, { "LeftUpperLeg", "LeftLowerLeg" }, { "LeftLowerLeg", "LeftFoot" },
+	{ "LowerTorso", "RightUpperLeg" }, { "RightUpperLeg", "RightLowerLeg" }, { "RightLowerLeg", "RightFoot" },
+}
+local SKEL_EDGES_R6 = {
+	{ "Head", "Torso" }, { "Torso", "Left Arm" }, { "Torso", "Right Arm" }, { "Torso", "Left Leg" }, { "Torso", "Right Leg" },
+}
+
+local diag = { bodies = 0, targets = 0, err = nil, mode = "bodies" }
+
 local function part_in_extra(p)
 	return p:FindFirstAncestorOfClass("Accessory") ~= nil
 		or p:FindFirstAncestorOfClass("Accoutrement") ~= nil
@@ -680,6 +702,86 @@ local function collect_joints(char)
 	return list
 end
 
+-- direct R15/R6 children of a model; nested LegCopies / accessories are ignored
+local function body_parts(m)
+	local map, list = {}, {}
+	for _, n in ipairs(BODY_PART_NAMES) do
+		local p = m:FindFirstChild(n)
+		if p and p:IsA("BasePart") then
+			map[n] = p
+			list[#list + 1] = p
+		end
+	end
+	if #list == 0 then
+		for _, n in ipairs(R6_PART_NAMES) do
+			local p = m:FindFirstChild(n)
+			if p and p:IsA("BasePart") then
+				map[n] = p
+				list[#list + 1] = p
+			end
+		end
+	end
+	return list, map
+end
+
+local function build_edges(m, map)
+	local edges = {}
+	for _, e in ipairs(SKEL_EDGES) do
+		if map[e[1]] and map[e[2]] then
+			edges[#edges + 1] = { map[e[1]], map[e[2]] }
+		end
+	end
+	if #edges == 0 then
+		for _, e in ipairs(SKEL_EDGES_R6) do
+			if map[e[1]] and map[e[2]] then
+				edges[#edges + 1] = { map[e[1]], map[e[2]] }
+			end
+		end
+	end
+	if #edges == 0 then
+		edges = collect_joints(m)
+	end
+	for i = #edges, SKEL_MAX + 1, -1 do
+		edges[i] = nil
+	end
+	return edges
+end
+
+-- project the 8 corners of every body part; corners behind the camera are skipped
+local function parts_box(parts)
+	local vp = cam.ViewportSize
+	local minx, miny, maxx, maxy = math.huge, math.huge, -math.huge, -math.huge
+	local any = false
+	for _, p in ipairs(parts) do
+		local cf, sz = p.CFrame, p.Size
+		local hx, hy, hz = sz.X * 0.5, sz.Y * 0.5, sz.Z * 0.5
+		for ix = -1, 1, 2 do
+			for iy = -1, 1, 2 do
+				for iz = -1, 1, 2 do
+					local sp = cam:WorldToViewportPoint(cf * Vector3.new(hx * ix, hy * iy, hz * iz))
+					if sp.Z > 0.05 then
+						any = true
+						if sp.X < minx then minx = sp.X end
+						if sp.X > maxx then maxx = sp.X end
+						if sp.Y < miny then miny = sp.Y end
+						if sp.Y > maxy then maxy = sp.Y end
+					end
+				end
+			end
+		end
+	end
+	if not any then
+		return nil
+	end
+	if minx < -600 then minx = -600 end
+	if maxx > vp.X + 600 then maxx = vp.X + 600 end
+	if miny < -600 then miny = -600 end
+	if maxy > vp.Y + 600 then maxy = vp.Y + 600 end
+	if maxx - minx < 2 then maxx = minx + 2 end
+	if maxy - miny < 2 then maxy = miny + 2 end
+	return minx, miny, maxx, maxy
+end
+
 local function update_esp(list)
 	local seen = {}
 	if cfg.esp then
@@ -687,92 +789,82 @@ local function update_esp(list)
 			if t.sleeping and not cfg.sleepers then
 				seen[t.key] = nil
 			else
-			seen[t.key] = true
-			local v = get_visual(t.key)
-			local ok, cf, size = pcall(t.char.GetBoundingBox, t.char)
-			local minx, miny, maxx, maxy
-			if ok and cf and size then
-				minx, miny, maxx, maxy = corners_box(cf, size)
-			end
-			if not minx then
-				hide_visual(v)
-			else
-				local cx = (minx + maxx) * 0.5
-				local bh = maxy - miny
-				if cfg.box then
-					draw_line(v.box[1], minx, miny, maxx, miny, 1.2, nil)
-					draw_line(v.box[2], minx, maxy, maxx, maxy, 1.2, nil)
-					draw_line(v.box[3], minx, miny, minx, maxy, 1.2, nil)
-					draw_line(v.box[4], maxx, miny, maxx, maxy, 1.2, nil)
+				seen[t.key] = true
+				local v = get_visual(t.key)
+				local minx, miny, maxx, maxy = parts_box(t.parts)
+				if not minx then
+					hide_visual(v)
 				else
-					for i = 1, 4 do
-						v.box[i].Visible = false
-					end
-				end
-				if cfg.health and t.hp and t.maxhp and t.maxhp > 0 then
-					local ratio = math.clamp(t.hp / t.maxhp, 0, 1)
-					local hx = minx - 7
-					v.hp_bg.Position = UDim2.fromOffset(hx, miny)
-					v.hp_bg.Size = UDim2.fromOffset(4, bh)
-					v.hp_bg.Visible = true
-					v.hp_fill.Position = UDim2.fromOffset(hx, maxy)
-					v.hp_fill.Size = UDim2.fromOffset(4, math.max(1, bh * ratio))
-					v.hp_fill.BackgroundColor3 = Color3.fromRGB(255, 82, 82):Lerp(Color3.fromRGB(84, 232, 126), ratio)
-					v.hp_fill.Visible = true
-				else
-					v.hp_bg.Visible = false
-					v.hp_fill.Visible = false
-				end
-				if cfg.name then
-					v.name.AnchorPoint = Vector2.new(0.5, 1)
-					v.name.Position = UDim2.fromOffset(cx, miny - 3)
-					v.name.Text = t.name
-					v.name.TextColor3 = t.sleeping and Color3.fromRGB(160, 190, 255) or Color3.fromRGB(255, 255, 255)
-					v.name.Visible = true
-				else
-					v.name.Visible = false
-				end
-				if cfg.weapon then
-					v.weapon.AnchorPoint = Vector2.new(0.5, 0)
-					v.weapon.Position = UDim2.fromOffset(cx, maxy + 2)
-					v.weapon.Text = t.weapon or "—"
-					v.weapon.Visible = true
-				else
-					v.weapon.Visible = false
-				end
-				if cfg.distance then
-					v.dist.AnchorPoint = Vector2.new(0.5, 0)
-					v.dist.Position = UDim2.fromOffset(cx, maxy + (cfg.weapon and 15 or 2))
-					local d = (t.hrp.Position - cam.CFrame.Position).Magnitude
-					v.dist.Text = tostring(math.floor(d + 0.5))
-					v.dist.Visible = true
-				else
-					v.dist.Visible = false
-				end
-				local n = 0
-				if cfg.skeleton then
-					local now = os.clock()
-					if v.joints_char ~= t.char or now - v.joints_t > 0.5 then
-						v.joints = collect_joints(t.char)
-						v.joints_char = t.char
-						v.joints_t = now
-					end
-					for _, j in ipairs(v.joints or {}) do
-						if n >= SKEL_MAX then
-							break
-						end
-						local a = cam:WorldToViewportPoint(j[1].Position)
-						local b = cam:WorldToViewportPoint(j[2].Position)
-						if a.Z > 0 and b.Z > 0 then
-							n = n + 1
-							draw_line(v.skel[n], a.X, a.Y, b.X, b.Y, 1.2, nil)
+					local cx = (minx + maxx) * 0.5
+					local bh = maxy - miny
+					if cfg.box then
+						draw_line(v.box[1], minx, miny, maxx, miny, 1.2, nil)
+						draw_line(v.box[2], minx, maxy, maxx, maxy, 1.2, nil)
+						draw_line(v.box[3], minx, miny, minx, maxy, 1.2, nil)
+						draw_line(v.box[4], maxx, miny, maxx, maxy, 1.2, nil)
+					else
+						for i = 1, 4 do
+							v.box[i].Visible = false
 						end
 					end
+					if cfg.health and t.hp and t.maxhp and t.maxhp > 0 then
+						local ratio = math.clamp(t.hp / t.maxhp, 0, 1)
+						local hx = minx - 7
+						v.hp_bg.Position = UDim2.fromOffset(hx, miny)
+						v.hp_bg.Size = UDim2.fromOffset(4, bh)
+						v.hp_bg.Visible = true
+						v.hp_fill.Position = UDim2.fromOffset(hx, maxy)
+						v.hp_fill.Size = UDim2.fromOffset(4, math.max(1, bh * ratio))
+						v.hp_fill.BackgroundColor3 = Color3.fromRGB(255, 82, 82):Lerp(Color3.fromRGB(84, 232, 126), ratio)
+						v.hp_fill.Visible = true
+					else
+						v.hp_bg.Visible = false
+						v.hp_fill.Visible = false
+					end
+					if cfg.name then
+						v.name.AnchorPoint = Vector2.new(0.5, 1)
+						v.name.Position = UDim2.fromOffset(cx, miny - 3)
+						v.name.Text = t.name
+						v.name.TextColor3 = t.sleeping and Color3.fromRGB(160, 190, 255) or Color3.fromRGB(255, 255, 255)
+						v.name.Visible = true
+					else
+						v.name.Visible = false
+					end
+					if cfg.weapon then
+						v.weapon.AnchorPoint = Vector2.new(0.5, 0)
+						v.weapon.Position = UDim2.fromOffset(cx, maxy + 2)
+						v.weapon.Text = t.weapon or "—"
+						v.weapon.Visible = true
+					else
+						v.weapon.Visible = false
+					end
+					if cfg.distance then
+						v.dist.AnchorPoint = Vector2.new(0.5, 0)
+						v.dist.Position = UDim2.fromOffset(cx, maxy + (cfg.weapon and 15 or 2))
+						local d = (t.hrp.Position - cam.CFrame.Position).Magnitude
+						v.dist.Text = tostring(math.floor(d + 0.5))
+						v.dist.Visible = true
+					else
+						v.dist.Visible = false
+					end
+					local n = 0
+					if cfg.skeleton then
+						for _, e in ipairs(t.edges or {}) do
+							if n >= SKEL_MAX then
+								break
+							end
+							local a = cam:WorldToViewportPoint(e[1].Position)
+							local b = cam:WorldToViewportPoint(e[2].Position)
+							if a.Z > 0 and b.Z > 0 then
+								n = n + 1
+								draw_line(v.skel[n], a.X, a.Y, b.X, b.Y, 1.2, nil)
+							end
+						end
+					end
+					for i = n + 1, SKEL_MAX do
+						v.skel[i].Visible = false
+					end
 				end
-				for i = n + 1, SKEL_MAX do
-					v.skel[i].Visible = false
-				end
-			end
 			end
 		end
 	end
@@ -793,7 +885,7 @@ local function resolve_aim_part(model)
 			return h
 		end
 	end
-	for _, n in ipairs({ "UpperTorso", "Torso", "HumanoidRootPart" }) do
+	for _, n in ipairs({ "UpperTorso", "Torso", "LowerTorso", "HumanoidRootPart" }) do
 		local p = model:FindFirstChild(n)
 		if p and p:IsA("BasePart") then
 			return p
@@ -803,25 +895,29 @@ local function resolve_aim_part(model)
 end
 
 weapon_name = function(plr, char)
-	local tool = char:FindFirstChildOfClass("Tool")
+	local tool = char and char:FindFirstChildOfClass("Tool")
 	if tool then
 		return tool.Name
 	end
 	local keys = { "Weapon", "CurrentWeapon", "Equipped", "EquippedItem", "HeldItem", "Item" }
 	for _, src in ipairs({ char, plr }) do
-		for _, k in ipairs(keys) do
-			local ok, v = pcall(function()
-				return src:GetAttribute(k)
-			end)
-			if ok and type(v) == "string" and #v > 0 then
-				return v
+		if src then
+			for _, k in ipairs(keys) do
+				local ok, v = pcall(function()
+					return src:GetAttribute(k)
+				end)
+				if ok and type(v) == "string" and #v > 0 then
+					return v
+				end
 			end
 		end
 	end
-	for _, d in ipairs(char:GetChildren()) do
-		if (d:IsA("StringValue") or d:IsA("ObjectValue")) and string.find(string.lower(d.Name), "weapon", 1, true) then
-			if d.Value ~= nil then
-				return tostring(d.Value)
+	if char then
+		for _, d in ipairs(char:GetChildren()) do
+			if (d:IsA("StringValue") or d:IsA("ObjectValue")) and string.find(string.lower(d.Name), "weapon", 1, true) then
+				if d.Value ~= nil then
+					return tostring(d.Value)
+				end
 			end
 		end
 	end
@@ -854,15 +950,17 @@ local function update_motion(key, pos, now)
 end
 
 local function match_player_for_body(pos)
-	local best, best_d = nil, 8
+	local best, best_d = nil, 10
 	for _, plr in ipairs(Players:GetPlayers()) do
 		if plr ~= LocalPlayer then
 			local c = plr.Character
-			local hrp = c and c:FindFirstChild("HumanoidRootPart")
-			if hrp and hrp:IsA("BasePart") then
-				local d = (hrp.Position - pos).Magnitude
-				if d < best_d then
-					best, best_d = plr, d
+			if c then
+				local torso = c:FindFirstChild("UpperTorso") or c:FindFirstChild("Torso") or c:FindFirstChild("HumanoidRootPart")
+				if torso and torso:IsA("BasePart") then
+					local d = (torso.Position - pos).Magnitude
+					if d < best_d then
+						best, best_d = plr, d
+					end
 				end
 			end
 		end
@@ -870,77 +968,124 @@ local function match_player_for_body(pos)
 	return best
 end
 
--- Wust draws every player (online, sleeping, ragdolled) as a RobloxBody_* model under
--- workspace.WustBodies. Those models are the real visible entities, so ESP / chams / aim
--- run on them; standard Player.Character rigs are only a fallback when no bodies exist.
+-- Wust keeps every drawn player (online, sleeping, ...) in workspace.WustBodies:
+--   RobloxBody_<netId>  — the visible R15 avatar (what the client actually renders)
+--   WustBody_<netId>    — the plain fallback rig at the same spot
+--   RobloxBody_local / WustBody_local — the local player, skipped
+--   RobloxBody_c<num>   — corpses, skipped (handled by the game, not a player)
+-- Only the 15 R15 body parts are used: HumanoidRootPart in these rigs is not
+-- guaranteed to be placed/sized, so it is never trusted for boxes or positions.
+local function body_key_of(m)
+	local n = m.Name
+	local k = string.match(n, "^RobloxBody_(.+)$") or string.match(n, "^WustBody_(.+)$")
+	if not k or k == "local" then
+		return nil
+	end
+	if string.match(k, "^c%d+$") then
+		return nil
+	end
+	return k
+end
+
+local function collect_body_models()
+	local best = {}
+	local function consider(m, prio)
+		local k = body_key_of(m)
+		if not k then
+			return
+		end
+		local prev = best[k]
+		if not prev or prio > prev.prio then
+			best[k] = { m = m, prio = prio }
+		end
+	end
+	local folder = Workspace:FindFirstChild("WustBodies")
+	if folder then
+		for _, m in ipairs(folder:GetChildren()) do
+			consider(m, string.match(m.Name, "^RobloxBody_") and 2 or 1)
+		end
+	end
+	-- bodies parented straight into workspace (engine restarts / previews)
+	for _, m in ipairs(Workspace:GetChildren()) do
+		if string.match(m.Name, "^RobloxBody_") then
+			consider(m, 2)
+		end
+	end
+	local out = {}
+	for _, e in pairs(best) do
+		out[#out + 1] = e.m
+	end
+	return out
+end
+
 local function build_targets()
 	local list = {}
 	local now = os.clock()
-	local folder = Workspace:FindFirstChild("WustBodies")
-	local have_bodies = false
-	if folder then
-		for _, m in ipairs(folder:GetChildren()) do
-			if m:IsA("Model") and string.sub(m.Name, 1, 11) == "RobloxBody_" then
-				local key = string.sub(m.Name, 12)
-				if key ~= "local" and not string.match(key, "^c%d+$") then
-					local head = m:FindFirstChild("Head")
-					local hrp = m:FindFirstChild("HumanoidRootPart")
-					local torso = m:FindFirstChild("UpperTorso") or m:FindFirstChild("Torso") or hrp
-					if head and hrp and torso and head:IsA("BasePart") and hrp:IsA("BasePart") and torso:IsA("BasePart") then
-						have_bodies = true
-						local lying = torso.CFrame.UpVector.Y < 0.45
-						local plr = match_player_for_body(hrp.Position)
-						local same_team = false
-						if plr and cfg.team_check then
-							local a, b = LocalPlayer.Team, plr.Team
-							if a ~= nil and b ~= nil and a == b then
-								same_team = true
-							end
-						end
-						if not same_team then
-							local aim_part = (cfg.hit_part == "Head") and head or torso
-							local hp, maxhp = nil, nil
-							local hum = m:FindFirstChildOfClass("Humanoid")
-							if plr then
-								local ph = plr.Character and plr.Character:FindFirstChildOfClass("Humanoid")
-								if ph and ph.MaxHealth > 0 then
-									hp, maxhp = ph.Health, ph.MaxHealth
-								end
-							elseif hum and hum.MaxHealth > 0 and hum.Health > 0 and hum.Health < hum.MaxHealth then
-								hp, maxhp = hum.Health, hum.MaxHealth
-							end
-							local weapon = nil
-							if plr and plr.Character then
-								weapon = weapon_name(plr, plr.Character) or "unarmed"
-							end
-							list[#list + 1] = {
-								key = m,
-								char = m,
-								hum = hum,
-								hrp = hrp,
-								aim = aim_part.Position,
-								aim_part = aim_part,
-								vel = update_motion(m, hrp.Position, now),
-								hp = hp,
-								maxhp = maxhp,
-								name = plr and plr.DisplayName or (lying and "sleeping" or "enemy"),
-								weapon = weapon,
-								sleeping = lying and plr == nil,
-							}
-						end
-					end
+	local bodies = collect_body_models()
+	diag.bodies = #bodies
+	for _, m in ipairs(bodies) do
+		local parts, map = body_parts(m)
+		local head = map.Head
+		local torso = map.UpperTorso or map.Torso or map.LowerTorso
+		if #parts >= 2 and head and torso then
+			local plr = match_player_for_body(torso.Position)
+			local same_team = false
+			if plr and cfg.team_check then
+				local a, b = LocalPlayer.Team, plr.Team
+				if a ~= nil and b ~= nil and a == b then
+					same_team = true
 				end
+			end
+			if not same_team then
+				local lying = torso.CFrame.UpVector.Y < 0.45
+				local hum = m:FindFirstChildOfClass("Humanoid")
+				local hp, maxhp = nil, nil
+				local weapon = nil
+				local name = lying and "sleeping" or "enemy"
+				if plr then
+					name = plr.DisplayName
+					local ch = plr.Character
+					local ph = ch and ch:FindFirstChildOfClass("Humanoid")
+					if ph and ph.MaxHealth > 0 then
+						hp, maxhp = ph.Health, ph.MaxHealth
+					end
+					weapon = weapon_name(plr, ch or m) or "unarmed"
+				end
+				local aim_part = (cfg.hit_part == "Head") and head or torso
+				list[#list + 1] = {
+					key = m,
+					char = m,
+					hum = hum,
+					hrp = torso,
+					torso = torso,
+					parts = parts,
+					map = map,
+					edges = build_edges(m, map),
+					aim = aim_part.Position,
+					aim_part = aim_part,
+					vel = update_motion(m, torso.Position, now),
+					hp = hp,
+					maxhp = maxhp,
+					name = name,
+					weapon = weapon,
+					sleeping = lying and plr == nil,
+				}
 			end
 		end
 	end
-	if not have_bodies then
+
+	-- fallback: no Wust bodies on screen -> use the standard Roblox characters
+	if #list == 0 then
+		diag.mode = "chars"
 		for _, plr in ipairs(Players:GetPlayers()) do
 			if plr ~= LocalPlayer then
 				local char = plr.Character
 				if char and char.Parent then
 					local hum = char:FindFirstChildOfClass("Humanoid")
-					local hrp = char:FindFirstChild("HumanoidRootPart")
-					if hum and hrp and hum.Health > 0 then
+					local parts, map = body_parts(char)
+					local head = map.Head
+					local torso = map.UpperTorso or map.Torso or map.LowerTorso or map.HumanoidRootPart
+					if hum and hum.Health > 0 and head and torso and #parts >= 2 then
 						local ok_team = true
 						if cfg.team_check then
 							local a, b = LocalPlayer.Team, plr.Team
@@ -948,16 +1093,20 @@ local function build_targets()
 								ok_team = false
 							end
 						end
-						local part = ok_team and resolve_aim_part(char) or nil
-						if part then
+						if ok_team then
+							local aim_part = (cfg.hit_part == "Head") and head or torso
 							list[#list + 1] = {
-								key = plr,
+								key = char,
 								char = char,
 								hum = hum,
-								hrp = hrp,
-								aim = part.Position,
-								aim_part = part,
-								vel = update_motion(plr, hrp.Position, now),
+								hrp = torso,
+								torso = torso,
+								parts = parts,
+								map = map,
+								edges = build_edges(char, map),
+								aim = aim_part.Position,
+								aim_part = aim_part,
+								vel = update_motion(char, torso.Position, now),
 								hp = hum.Health,
 								maxhp = hum.MaxHealth,
 								name = plr.DisplayName,
@@ -969,8 +1118,11 @@ local function build_targets()
 				end
 			end
 		end
+	else
+		diag.mode = "bodies"
 	end
-	return list, have_bodies
+	diag.targets = #list
+	return list
 end
 
 local ray_params = RaycastParams.new()
@@ -1241,7 +1393,7 @@ Workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(function()
 	cam = Workspace.CurrentCamera
 end)
 
-local esp_accum, cham_accum = 0, 0
+local esp_accum, cham_accum, diag_accum = 0, 0, 0
 
 local function on_render_step(dt)
 	cam = Workspace.CurrentCamera
@@ -1250,9 +1402,29 @@ local function on_render_step(dt)
 	end
 	local ok_list, list = pcall(build_targets)
 	if not ok_list then
+		diag.err = tostring(list)
+		diag_accum = diag_accum + dt
+		if diag_accum >= 0.4 then
+			diag_accum = 0
+			subtitle.Text = "target err: " .. string.sub(diag.err, 1, 36)
+			subtitle.TextColor3 = Color3.fromRGB(255, 120, 120)
+		end
 		return
 	end
 	targets = list
+	diag.err = nil
+
+	diag_accum = diag_accum + dt
+	if diag_accum >= 0.4 then
+		diag_accum = 0
+		if diag.err then
+			subtitle.Text = "err: " .. string.sub(diag.err, 1, 44)
+			subtitle.TextColor3 = Color3.fromRGB(255, 120, 120)
+		else
+			subtitle.Text = string.format("%s · bodies %d · targets %d", diag.mode, diag.bodies, diag.targets)
+			subtitle.TextColor3 = C.muted
+		end
+	end
 
 	local origin = cam.CFrame.Position
 	local t, sp, pred_pos = pick_aim(targets, origin)
@@ -1293,13 +1465,19 @@ local function on_render_step(dt)
 	esp_accum = esp_accum + dt
 	if esp_accum >= 0.02 then
 		esp_accum = 0
-		pcall(update_esp, targets)
+		local ok, err = pcall(update_esp, targets)
+		if not ok then
+			diag.err = tostring(err)
+		end
 	end
 
 	cham_accum = cham_accum + dt
 	if cham_accum >= 0.15 then
 		cham_accum = 0
-		pcall(cham_pass, targets)
+		local ok, err = pcall(cham_pass, targets)
+		if not ok then
+			diag.err = tostring(err)
+		end
 	end
 end
 
