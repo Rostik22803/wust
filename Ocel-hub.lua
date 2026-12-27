@@ -1,5 +1,5 @@
 --[[
-    Ocel-hub | Mobile Minimalist B&W Edition (Delta Ready - Native UI)
+    Ocel-hub | Mobile Minimalist B&W Edition (Delta Ready - Full Feature Set v4)
     Target: Wust-based survival / tactical builds
 ]]
 
@@ -13,22 +13,35 @@ local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 local Lighting = game:GetService("Lighting")
 local Workspace = game:GetService("Workspace")
+local Debris = game:GetService("Debris")
 local LocalPlayer = Players.LocalPlayer
 local Camera = Workspace.CurrentCamera
 
 -- ============================================================================
--- 1. STATE
+-- 1. STATE & COLOR PRESETS
 -- ============================================================================
+local ColorPresets = {
+    { Name = "White",  Color = Color3.fromRGB(255, 255, 255) },
+    { Name = "Red",    Color = Color3.fromRGB(255, 70, 70) },
+    { Name = "Cyan",   Color = Color3.fromRGB(70, 220, 255) },
+    { Name = "Green",  Color = Color3.fromRGB(80, 255, 120) },
+    { Name = "Purple", Color = Color3.fromRGB(185, 90, 255) },
+    { Name = "Yellow", Color = Color3.fromRGB(255, 220, 70) },
+}
+
 local State = {
     MenuOpen = true,
     ActiveTab = "ESP",
 
+    -- ESP
     ESP_Enabled = false,
     ESP_Boxes = true,
+    ESP_Skeleton = false,
     ESP_Names = true,
     ESP_Health = true,
     ESP_Weapon = true,
     ESP_Armor = true,
+    ESP_Icons = true,
     ESP_Distance = true,
     ESP_MaxDist = 600,
     ESP_Bots = false,
@@ -36,7 +49,12 @@ local State = {
     ESP_Loot = false,
     ESP_Airdrops = false,
     ESP_LootDist = 300,
+    Loot_Crate = true,
+    Loot_Barrel = true,
+    Loot_Backpack = true,
+    Loot_Corpse = true,
 
+    -- AIM
     Aim_Enabled = false,
     Aim_Silent = false,
     Aim_Predict = true,
@@ -47,12 +65,13 @@ local State = {
     Aim_TargetPart = "Head",
     Aim_BulletSpeed = 900,
 
+    -- MISC
     Misc_NoRecoil = false,
     Misc_NoSpread = false,
     Misc_Fullbright = false,
-    Misc_FullbrightColor = Color3.fromRGB(255, 255, 255),
+    Misc_FullbrightColor = ColorPresets[1],
     Misc_CustomFog = false,
-    Misc_FogColor = Color3.fromRGB(180, 180, 180),
+    Misc_FogColor = ColorPresets[1],
     Misc_FogEnd = 500,
     Misc_BoostFPS = false,
     Misc_CustomFOV = false,
@@ -60,17 +79,22 @@ local State = {
     Misc_Freecam = false,
     Misc_FreecamSpeed = 1.2,
     Misc_BulletTracer = false,
+    Misc_TracerColor = ColorPresets[3],
     Misc_AutoHeal = false,
+    Misc_AutoHealHP = 55,
     Misc_AutoReload = false,
 
+    -- CHAMS
     Chams_Enemy = false,
-    Chams_EnemyColor = Color3.fromRGB(255, 255, 255),
+    Chams_EnemyColor = ColorPresets[2],
     Chams_Hands = false,
-    Chams_HandsColor = Color3.fromRGB(220, 220, 220),
+    Chams_HandsColor = ColorPresets[1],
     Chams_HandsMat = Enum.Material.ForceField,
     Chams_Weapon = false,
-    Chams_WeaponColor = Color3.fromRGB(255, 255, 255),
+    Chams_WeaponColor = ColorPresets[3],
+    Chams_WeaponMat = Enum.Material.Neon,
 
+    -- FLOATING BUTTONS
     Float_Aim = false,
     Float_Silent = false,
     Float_Freecam = false,
@@ -85,7 +109,7 @@ local function Bind(sig, fn)
 end
 
 -- ============================================================================
--- 2. MINIMALIST B&W UI (NATIVE ROBLOX GUI)
+-- 2. MINIMALIST B&W UI
 -- ============================================================================
 local GuiParent = (gethui and gethui()) or game:GetService("CoreGui")
 local ScreenGui = Instance.new("ScreenGui")
@@ -128,9 +152,7 @@ local function MakeDraggable(frame, handle)
     handle = handle or frame
     Bind(handle.InputBegan, function(input)
         if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-            dragging = true
-            dragStart = input.Position
-            startPos = frame.Position
+            dragging = true; dragStart = input.Position; startPos = frame.Position
             input.Changed:Connect(function()
                 if input.UserInputState == Enum.UserInputState.End then dragging = false end
             end)
@@ -149,7 +171,6 @@ local function MakeDraggable(frame, handle)
     end)
 end
 
--- Toggle Pill
 local ToggleBtn = Instance.new("TextButton")
 ToggleBtn.Size = UDim2.new(0, 74, 0, 30)
 ToggleBtn.Position = UDim2.new(0, 16, 0, 80)
@@ -163,7 +184,6 @@ MakeCorner(ToggleBtn, 15)
 MakeStroke(ToggleBtn, C_WHITE, 1.2)
 MakeDraggable(ToggleBtn)
 
--- Main Window
 local Main = Instance.new("Frame")
 Main.Size = UDim2.new(0, 440, 0, 310)
 Main.Position = UDim2.new(0.5, -220, 0.5, -155)
@@ -209,8 +229,7 @@ CloseBtn.Parent = Header
 MakeCorner(CloseBtn, 5)
 MakeStroke(CloseBtn, C_BORDER, 1)
 Bind(CloseBtn.MouseButton1Click, function()
-    State.MenuOpen = false
-    Main.Visible = false
+    State.MenuOpen = false; Main.Visible = false
 end)
 
 local TabBar = Instance.new("Frame")
@@ -231,7 +250,6 @@ Content.BackgroundTransparency = 1
 Content.Parent = Main
 
 local Pages, TabButtons = {}, {}
-
 local function CreatePage(name)
     local sc = Instance.new("ScrollingFrame")
     sc.Name = name
@@ -419,7 +437,7 @@ local pCHAMS = CreatePage("CHAMS")
 local pBINDS = CreatePage("BINDS")
 
 -- ============================================================================
--- 3. FLOATING INTERACTIVE BUTTONS
+-- 3. FLOATING BUTTONS
 -- ============================================================================
 local FloatingButtons = {}
 local function CreateFloatingButton(key, label, stateKey, pos, onToggle)
@@ -447,14 +465,32 @@ local function CreateFloatingButton(key, label, stateKey, pos, onToggle)
 end
 
 -- ============================================================================
--- 4. ENTITY CACHE (WUSTBODIES + PLAYERS + WORKSPACE)
+-- 4. ENTITY CACHE & RESOLVERS
 -- ============================================================================
-local CachedTargets = {}
-local CachedLoot = {}
+local CachedTargets, CachedLoot = {}, {}
 
 local function IsSleeper(model)
     local n = model.Name:lower()
     return n:find("sleeper") or model:GetAttribute("Sleeper") or model:FindFirstChild("Sleeper") ~= nil
+end
+
+local function ResolveName(m, pl)
+    if pl then return pl.DisplayName or pl.Name end
+    local attr = m:GetAttribute("DisplayName") or m:GetAttribute("PlayerName") or m:GetAttribute("Name")
+    if attr and tostring(attr) ~= "" then return tostring(attr) end
+    local nv = m:FindFirstChild("PlayerName") or m:FindFirstChild("DisplayName")
+    if nv and nv:IsA("StringValue") and nv.Value ~= "" then return nv.Value end
+    return m.Name
+end
+
+local function ResolveHP(m, hum)
+    if hum then return hum.Health, math.max(hum.MaxHealth, 1) end
+    local hp = m:GetAttribute("Health") or m:GetAttribute("HP")
+    local maxHp = m:GetAttribute("MaxHealth") or m:GetAttribute("MaxHP") or 100
+    if type(hp) == "number" then return hp, math.max(maxHp, 1) end
+    local hv = m:FindFirstChild("Health") or m:FindFirstChild("HP")
+    if hv and hv:IsA("NumberValue") then return hv.Value, 100 end
+    return 100, 100
 end
 
 local function ClassifyLoot(obj)
@@ -471,43 +507,36 @@ local function RefreshCache()
     local newTargets, newLoot, seen = {}, {}, {}
     local myChar = LocalPlayer.Character
 
-    local function TryAddModel(m, isPlayer)
-        if not m or m == myChar or seen[m] then return end
-        if m.Name == "RobloxBody_local" then return end
+    local function TryAddModel(m, pl)
+        if not m or m == myChar or seen[m] or m.Name == "RobloxBody_local" then return end
         local head = m:FindFirstChild("Head")
         local root = m:FindFirstChild("HumanoidRootPart") or m:FindFirstChild("UpperTorso") or m:FindFirstChild("Torso") or head
         if not root then return end
         local hum = m:FindFirstChildOfClass("Humanoid")
-        if hum and hum.Health <= 0 then return end
+        local hp, _ = ResolveHP(m, hum)
+        if hp <= 0 then return end
         seen[m] = true
         table.insert(newTargets, {
-            model = m,
-            root = root,
-            head = head or root,
-            hum = hum,
-            isBot = not isPlayer,
-            isSleeper = IsSleeper(m),
-            name = m.Name,
+            model = m, root = root, head = head or root, hum = hum,
+            isBot = (pl == nil), isSleeper = IsSleeper(m), name = ResolveName(m, pl),
         })
     end
 
     for _, pl in ipairs(Players:GetPlayers()) do
-        if pl ~= LocalPlayer and pl.Character then
-            TryAddModel(pl.Character, true)
-        end
+        if pl ~= LocalPlayer and pl.Character then TryAddModel(pl.Character, pl) end
     end
 
     local wustBodies = Workspace:FindFirstChild("WustBodies", true)
     if wustBodies then
         for _, m in ipairs(wustBodies:GetChildren()) do
-            if m:IsA("Model") then TryAddModel(m, false) end
+            if m:IsA("Model") then TryAddModel(m, nil) end
         end
     end
 
     for _, obj in ipairs(Workspace:GetChildren()) do
         if obj:IsA("Model") and obj ~= myChar then
             if obj:FindFirstChild("Head") or obj:FindFirstChildOfClass("Humanoid") then
-                TryAddModel(obj, Players:GetPlayerFromCharacter(obj) ~= nil)
+                TryAddModel(obj, Players:GetPlayerFromCharacter(obj))
             else
                 local kind = ClassifyLoot(obj)
                 if kind then
@@ -523,9 +552,29 @@ local function RefreshCache()
 end
 
 -- ============================================================================
--- 5. NATIVE UI ESP POOL (WORKS ON ALL DELTA BUILDS)
+-- 5. NATIVE UI ESP POOL (BOX + SKELETON + HP + NAME/WEAPON/ARMOR + ICONS)
 -- ============================================================================
 local ESPPool = {}
+local function MakeLine()
+    local l = Instance.new("Frame")
+    l.BackgroundColor3 = C_WHITE
+    l.BorderSizePixel = 0
+    l.AnchorPoint = Vector2.new(0.5, 0.5)
+    l.Visible = false
+    l.Parent = ESPFolder
+    return l
+end
+
+local function DrawLine(line, p1, p2)
+    local dx, dy = p2.X - p1.X, p2.Y - p1.Y
+    local len = math.sqrt(dx * dx + dy * dy)
+    if len < 1 then line.Visible = false return end
+    line.Size = UDim2.fromOffset(len, 1.5)
+    line.Position = UDim2.fromOffset((p1.X + p2.X) * 0.5, (p1.Y + p2.Y) * 0.5)
+    line.Rotation = math.deg(math.atan2(dy, dx))
+    line.Visible = true
+end
+
 local function GetESP(model)
     if ESPPool[model] then return ESPPool[model] end
 
@@ -548,7 +597,7 @@ local function GetESP(model)
     hpBar.Parent = hpBg
 
     local txt = Instance.new("TextLabel")
-    txt.Size = UDim2.new(0, 200, 0, 16)
+    txt.Size = UDim2.new(0, 240, 0, 16)
     txt.BackgroundTransparency = 1
     txt.TextColor3 = C_WHITE
     txt.TextStrokeTransparency = 0.2
@@ -557,7 +606,16 @@ local function GetESP(model)
     txt.Visible = false
     txt.Parent = ESPFolder
 
-    ESPPool[model] = { box = box, stroke = stroke, hpBg = hpBg, hpBar = hpBar, txt = txt }
+    local icon = Instance.new("ImageLabel")
+    icon.Size = UDim2.fromOffset(18, 18)
+    icon.BackgroundTransparency = 1
+    icon.Visible = false
+    icon.Parent = ESPFolder
+
+    local skel = {}
+    for i = 1, 5 do skel[i] = MakeLine() end
+
+    ESPPool[model] = { box = box, stroke = stroke, hpBg = hpBg, hpBar = hpBar, txt = txt, icon = icon, skel = skel }
     return ESPPool[model]
 end
 
@@ -565,6 +623,8 @@ local function HideESP(e)
     e.box.Visible = false
     e.hpBg.Visible = false
     e.txt.Visible = false
+    e.icon.Visible = false
+    for _, l in ipairs(e.skel) do l.Visible = false end
 end
 
 local LootPool = {}
@@ -596,6 +656,7 @@ local function UpdateESP()
             local e = GetESP(t.model)
             local dist = (t.root.Position - camPos).Magnitude
             local show = dist <= State.ESP_MaxDist
+            if t.isBot and not State.ESP_Bots then show = false end
             if t.isSleeper and not State.ESP_Sleepers then show = false end
 
             if not show then
@@ -607,8 +668,7 @@ local function UpdateESP()
                 else
                     local h = math.clamp(2200 / math.max(pos.Z, 1), 16, 260)
                     local w = h * 0.58
-                    local x = pos.X - w * 0.5
-                    local y = pos.Y - h * 0.5
+                    local x, y = pos.X - w * 0.5, pos.Y - h * 0.5
 
                     e.box.Visible = State.ESP_Boxes
                     if State.ESP_Boxes then
@@ -617,9 +677,10 @@ local function UpdateESP()
                         e.stroke.Color = t.isSleeper and C_MUTED or C_WHITE
                     end
 
-                    e.hpBg.Visible = State.ESP_Health and t.hum ~= nil
-                    if e.hpBg.Visible then
-                        local pct = math.clamp(t.hum.Health / math.max(t.hum.MaxHealth, 1), 0, 1)
+                    e.hpBg.Visible = State.ESP_Health
+                    if State.ESP_Health then
+                        local hp, maxHp = ResolveHP(t.model, t.hum)
+                        local pct = math.clamp(hp / maxHp, 0, 1)
                         e.hpBg.Position = UDim2.fromOffset(x - 5, y)
                         e.hpBg.Size = UDim2.fromOffset(3, h)
                         e.hpBar.Position = UDim2.new(0, 0, 1 - pct, 0)
@@ -635,7 +696,36 @@ local function UpdateESP()
                     e.txt.Visible = (#parts > 0)
                     if e.txt.Visible then
                         e.txt.Text = table.concat(parts, " ")
-                        e.txt.Position = UDim2.fromOffset(pos.X - 100, y - 16)
+                        e.txt.Position = UDim2.fromOffset(pos.X - 120, y - 16)
+                    end
+
+                    if State.ESP_Icons and tool and tool.TextureId ~= "" then
+                        e.icon.Image = tool.TextureId
+                        e.icon.Position = UDim2.fromOffset(pos.X - 9, y + h + 2)
+                        e.icon.Visible = true
+                    else
+                        e.icon.Visible = false
+                    end
+
+                    if State.ESP_Skeleton then
+                        local head = t.model:FindFirstChild("Head")
+                        local torso = t.model:FindFirstChild("UpperTorso") or t.model:FindFirstChild("Torso")
+                        local lArm = t.model:FindFirstChild("LeftUpperArm") or t.model:FindFirstChild("Left Arm")
+                        local rArm = t.model:FindFirstChild("RightUpperArm") or t.model:FindFirstChild("Right Arm")
+                        local lLeg = t.model:FindFirstChild("LeftUpperLeg") or t.model:FindFirstChild("Left Leg")
+                        local rLeg = t.model:FindFirstChild("RightUpperLeg") or t.model:FindFirstChild("Right Leg")
+                        local pairsList = { {head, torso}, {torso, lArm}, {torso, rArm}, {torso, lLeg}, {torso, rLeg} }
+                        for i, p in ipairs(pairsList) do
+                            if p[1] and p[2] then
+                                local p1, s1 = Camera:WorldToViewportPoint(p[1].Position)
+                                local p2, s2 = Camera:WorldToViewportPoint(p[2].Position)
+                                if s1 and s2 then DrawLine(e.skel[i], p1, p2) else e.skel[i].Visible = false end
+                            else
+                                e.skel[i].Visible = false
+                            end
+                        end
+                    else
+                        for _, l in ipairs(e.skel) do l.Visible = false end
                     end
                 end
             end
@@ -644,7 +734,7 @@ local function UpdateESP()
 
     for _, l in ipairs(CachedLoot) do
         local ui = GetLootUI(l.obj)
-        local show = (l.kind == "Airdrop" and State.ESP_Airdrops) or (l.kind ~= "Airdrop" and State.ESP_Loot)
+        local show = (l.kind == "Airdrop" and State.ESP_Airdrops) or (l.kind ~= "Airdrop" and State.ESP_Loot and State["Loot_" .. l.kind])
         local dist = (l.root.Position - camPos).Magnitude
         if show and dist <= State.ESP_LootDist then
             local p, on = Camera:WorldToViewportPoint(l.root.Position)
@@ -662,8 +752,22 @@ local function UpdateESP()
 end
 
 -- ============================================================================
--- 6. FOV CIRCLE (NATIVE UI) & AIMBOT / SILENT
+-- 6. BULLET TRACER + AIMBOT / SILENT / TRIGGERBOT
 -- ============================================================================
+local function SpawnTracer(fromPos, toPos)
+    if not State.Misc_BulletTracer then return end
+    local dist = (toPos - fromPos).Magnitude
+    local p = Instance.new("Part")
+    p.Anchored = true
+    p.CanCollide = false
+    p.Material = Enum.Material.Neon
+    p.Color = State.Misc_TracerColor.Color
+    p.Size = Vector3.new(0.08, 0.08, dist)
+    p.CFrame = CFrame.lookAt(fromPos, toPos) * CFrame.new(0, 0, -dist * 0.5)
+    p.Parent = Workspace
+    Debris:AddItem(p, 0.25)
+end
+
 local FOVFrame = Instance.new("Frame")
 FOVFrame.BackgroundTransparency = 1
 FOVFrame.Visible = false
@@ -703,20 +807,25 @@ if hookmetamethod then
     oldNamecall = hookmetamethod(game, "__namecall", function(self, ...)
         local method = getnamecallmethod()
         local args = {...}
-        if State.Aim_Silent and CurrentSilentTarget and not checkcaller() then
-            if method == "Raycast" and self == Workspace then
-                local origin = args[1]
+        if not checkcaller() and method == "Raycast" and self == Workspace then
+            local origin = args[1]
+            if State.Aim_Silent and CurrentSilentTarget then
                 local targetPos = PredictPos(CurrentSilentTarget.part, CurrentSilentTarget.root)
                 args[2] = (targetPos - origin).Unit * (args[2].Magnitude)
-                return oldNamecall(self, unpack(args))
+            elseif State.Misc_NoSpread and typeof(args[2]) == "Vector3" then
+                args[2] = Camera.CFrame.LookVector * args[2].Magnitude
             end
+            if State.Misc_BulletTracer and typeof(origin) == "Vector3" and typeof(args[2]) == "Vector3" then
+                task.spawn(SpawnTracer, origin, origin + args[2])
+            end
+            return oldNamecall(self, unpack(args))
         end
         return oldNamecall(self, ...)
     end)
 end
 
 -- ============================================================================
--- 7. FREECAM / CHAMS / MISC
+-- 7. FREECAM / CHAMS / MISC (AUTO HEAL & AUTO RELOAD)
 -- ============================================================================
 local FreecamCF = CFrame.new()
 local FreecamAngles = Vector2.new(0, 0)
@@ -764,7 +873,26 @@ end
 
 local function UpdateChams()
     for _, t in ipairs(CachedTargets) do
-        ApplyHighlight(t.model, "Enemy", State.Chams_Enemy, State.Chams_EnemyColor)
+        ApplyHighlight(t.model, "Enemy", State.Chams_Enemy, State.Chams_EnemyColor.Color)
+    end
+    if State.Chams_Hands or State.Chams_Weapon then
+        for _, vm in ipairs(Camera:GetChildren()) do
+            if vm:IsA("Model") then
+                for _, p in ipairs(vm:GetDescendants()) do
+                    if p:IsA("BasePart") then
+                        local n = p.Name:lower()
+                        local isHand = n:find("arm") or n:find("hand") or n:find("sleeve")
+                        if isHand and State.Chams_Hands then
+                            p.Color = State.Chams_HandsColor.Color
+                            p.Material = State.Chams_HandsMat
+                        elseif not isHand and State.Chams_Weapon then
+                            p.Color = State.Chams_WeaponColor.Color
+                            p.Material = State.Chams_WeaponMat
+                        end
+                    end
+                end
+            end
+        end
     end
 end
 
@@ -786,19 +914,27 @@ end
 -- ============================================================================
 AddToggle(pESP, "ESP Enabled", "ESP_Enabled")
 AddToggle(pESP, "Boxes", "ESP_Boxes")
+AddToggle(pESP, "Skeleton", "ESP_Skeleton")
 AddToggle(pESP, "Names", "ESP_Names")
 AddToggle(pESP, "Health Bar", "ESP_Health")
-AddToggle(pESP, "Weapon", "ESP_Weapon")
+AddToggle(pESP, "Weapon & Armor", "ESP_Weapon")
+AddToggle(pESP, "Item Icons", "ESP_Icons")
 AddToggle(pESP, "Distance", "ESP_Distance")
 AddSlider(pESP, "Player Max Dist", "ESP_MaxDist", 100, 1500, 50)
+AddToggle(pESP, "Bots ESP", "ESP_Bots")
 AddToggle(pESP, "Sleepers ESP", "ESP_Sleepers")
 AddToggle(pESP, "Loot ESP", "ESP_Loot")
+AddToggle(pESP, "Loot: Crates", "Loot_Crate")
+AddToggle(pESP, "Loot: Barrels", "Loot_Barrel")
+AddToggle(pESP, "Loot: Backpacks", "Loot_Backpack")
+AddToggle(pESP, "Loot: Corpses", "Loot_Corpse")
 AddToggle(pESP, "Airdrops ESP", "ESP_Airdrops")
 AddSlider(pESP, "Loot Max Dist", "ESP_LootDist", 50, 800, 25)
 
 AddToggle(pAIM, "Aimbot", "Aim_Enabled")
 AddToggle(pAIM, "Silent Aim", "Aim_Silent")
 AddToggle(pAIM, "Prediction", "Aim_Predict")
+AddToggle(pAIM, "Triggerbot", "Aim_Triggerbot")
 AddToggle(pAIM, "Show FOV", "Aim_ShowFOV")
 AddSlider(pAIM, "FOV Radius", "Aim_FOV", 30, 400, 10)
 AddSlider(pAIM, "Smoothness", "Aim_Smooth", 0.05, 1, 0.05)
@@ -807,16 +943,30 @@ AddCycle(pAIM, "Target Part", {"Head", "UpperTorso", "HumanoidRootPart"}, functi
 AddToggle(pMISC, "No Recoil (Wust)", "Misc_NoRecoil", function(on)
     if on then pcall(function() RunService:UnbindFromRenderStep("ViewmodelRecoil") end) end
 end)
+AddToggle(pMISC, "No Spread", "Misc_NoSpread")
 AddToggle(pMISC, "Fullbright", "Misc_Fullbright")
+AddCycle(pMISC, "Fullbright Color", ColorPresets, function() return State.Misc_FullbrightColor.Name end, function(v) State.Misc_FullbrightColor = v end)
 AddToggle(pMISC, "Custom Fog", "Misc_CustomFog")
+AddCycle(pMISC, "Fog Color", ColorPresets, function() return State.Misc_FogColor.Name end, function(v) State.Misc_FogColor = v end)
 AddSlider(pMISC, "Fog End", "Misc_FogEnd", 50, 2000, 50)
 AddToggle(pMISC, "Boost FPS", "Misc_BoostFPS", function(on) if on then ApplyBoostFPS() end end)
 AddToggle(pMISC, "Custom FOV", "Misc_CustomFOV")
 AddSlider(pMISC, "FOV Value", "Misc_FOVValue", 50, 120, 1)
 AddToggle(pMISC, "Freecam", "Misc_Freecam", ToggleFreecam)
 AddSlider(pMISC, "Freecam Speed", "Misc_FreecamSpeed", 0.2, 5, 0.2)
+AddToggle(pMISC, "Bullet Tracer", "Misc_BulletTracer")
+AddCycle(pMISC, "Tracer Color", ColorPresets, function() return State.Misc_TracerColor.Name end, function(v) State.Misc_TracerColor = v end)
+AddToggle(pMISC, "Auto Heal", "Misc_AutoHeal")
+AddToggle(pMISC, "Auto Reload", "Misc_AutoReload")
 
 AddToggle(pCHAMS, "Enemy Chams", "Chams_Enemy")
+AddCycle(pCHAMS, "Enemy Color", ColorPresets, function() return State.Chams_EnemyColor.Name end, function(v) State.Chams_EnemyColor = v end)
+AddToggle(pCHAMS, "Hands Chams", "Chams_Hands")
+AddCycle(pCHAMS, "Hands Color", ColorPresets, function() return State.Chams_HandsColor.Name end, function(v) State.Chams_HandsColor = v end)
+AddCycle(pCHAMS, "Hands Material", {Enum.Material.ForceField, Enum.Material.Neon, Enum.Material.SmoothPlastic}, function() return State.Chams_HandsMat.Name end, function(v) State.Chams_HandsMat = v end)
+AddToggle(pCHAMS, "Weapon Chams", "Chams_Weapon")
+AddCycle(pCHAMS, "Weapon Color", ColorPresets, function() return State.Chams_WeaponColor.Name end, function(v) State.Chams_WeaponColor = v end)
+AddCycle(pCHAMS, "Weapon Material", {Enum.Material.Neon, Enum.Material.ForceField, Enum.Material.SmoothPlastic}, function() return State.Chams_WeaponMat.Name end, function(v) State.Chams_WeaponMat = v end)
 
 CreateFloatingButton("Aim", "AIM", "Aim_Enabled", UDim2.new(1, -96, 0.35, 0))
 CreateFloatingButton("Silent", "SILENT", "Aim_Silent", UDim2.new(1, -96, 0.45, 0))
@@ -838,6 +988,26 @@ Bind(RunService.RenderStepped, function()
         lastCache = now
         RefreshCache()
         UpdateChams()
+
+        -- Auto Heal & Auto Reload
+        local char = LocalPlayer.Character
+        local hum = char and char:FindFirstChildOfClass("Humanoid")
+        if State.Misc_AutoHeal and hum and hum.Health > 0 and hum.Health < State.Misc_AutoHealHP then
+            for _, item in ipairs(LocalPlayer.Backpack:GetChildren()) do
+                local n = item.Name:lower()
+                if item:IsA("Tool") and (n:find("med") or n:find("band") or n:find("heal")) then
+                    hum:EquipTool(item); item:Activate(); break
+                end
+            end
+        end
+        if State.Misc_AutoReload and char then
+            local tool = char:FindFirstChildOfClass("Tool")
+            local ammo = tool and (tool:GetAttribute("Ammo") or tool:GetAttribute("Clip"))
+            if type(ammo) == "number" and ammo <= 0 then
+                game:GetService("VirtualInputManager"):SendKeyEvent(true, Enum.KeyCode.R, false, game)
+                game:GetService("VirtualInputManager"):SendKeyEvent(false, Enum.KeyCode.R, false, game)
+            end
+        end
     end
 
     UpdateESP()
@@ -856,16 +1026,22 @@ Bind(RunService.RenderStepped, function()
         Camera.CFrame = Camera.CFrame:Lerp(CFrame.lookAt(Camera.CFrame.Position, aimPos), State.Aim_Smooth)
     end
 
+    if State.Aim_Triggerbot and tgt then
+        local char = LocalPlayer.Character
+        local tool = char and char:FindFirstChildOfClass("Tool")
+        if tool then tool:Activate() end
+    end
+
     if State.Misc_CustomFOV and not State.Misc_Freecam then
         Camera.FieldOfView = State.Misc_FOVValue
     end
     if State.Misc_Fullbright then
-        Lighting.Ambient = State.Misc_FullbrightColor
-        Lighting.OutdoorAmbient = State.Misc_FullbrightColor
+        Lighting.Ambient = State.Misc_FullbrightColor.Color
+        Lighting.OutdoorAmbient = State.Misc_FullbrightColor.Color
         Lighting.Brightness = 2
     end
     if State.Misc_CustomFog then
-        Lighting.FogColor = State.Misc_FogColor
+        Lighting.FogColor = State.Misc_FogColor.Color
         Lighting.FogEnd = State.Misc_FogEnd
     end
 
