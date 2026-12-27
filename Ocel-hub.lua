@@ -1,130 +1,149 @@
 --[[
-    Ocel-hub | Minimalist Black & White Mobile Hub (Delta Executor)
-    Features: ESP (Boxes, Skeleton, Name, HP, Weapon/Armor + Icons, Bots, Sleepers, Loot/Airdrops),
-              Aim (Aimbot, Silent Aim, Predict, TriggerBot),
-              Misc (No Recoil, No Spread, Fullbright, Custom Fog, Boost FPS, Custom FOV, Freecam, Bullet Tracer, Auto Heal, Auto Reload),
-              Chams (Enemies, Arms, Weapon with custom Color & Material),
-              Floating External Buttons (Aim, Silent, Freecam, Trigger, ESP)
+    Ocel-hub | Mobile Minimalist B&W Edition (Delta Ready)
+    Target: Wust-based survival / tactical builds
 ]]
 
-if getgenv and getgenv().OcelHubLoaded then
-    pcall(function()
-        if game:GetService("CoreGui"):FindFirstChild("OcelHubUI") then
-            game:GetService("CoreGui").OcelHubUI:Destroy()
-        end
-    end)
+if getgenv().OcelHubLoaded then
+    pcall(function() getgenv().OcelHubDestroy() end)
 end
-if getgenv then getgenv().OcelHubLoaded = true end
+getgenv().OcelHubLoaded = true
 
--- Services
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 local Lighting = game:GetService("Lighting")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
-local CoreGui = game:GetService("CoreGui")
 local TweenService = game:GetService("TweenService")
-local VirtualInputManager = pcall(function() return game:GetService("VirtualInputManager") end) and game:GetService("VirtualInputManager") or nil
-
 local LocalPlayer = Players.LocalPlayer
 local Camera = Workspace.CurrentCamera
 
--- Safe Parent for Delta / Mobile
-local function getGuiParent()
-    local ok, res = pcall(function()
-        if gethui then return gethui() end
-        return CoreGui
-    end)
-    if ok and res then return res end
-    return LocalPlayer:WaitForChild("PlayerGui")
-end
+-- ============================================================================
+-- 1. TUNABLES & STATE
+-- ============================================================================
+local State = {
+    MenuOpen = true,
+    ActiveTab = "ESP",
 
--- Config State
-local Config = {
-    ESP = {
-        Enabled = false,
-        Boxes = true,
-        Skeleton = true,
-        Names = true,
-        HP = true,
-        Weapon = true,
-        Armor = true,
-        Icons = true,
-        Bots = false,
-        Sleepers = false,
-        Loot = false,
-        LootDistance = 600,
-        LootFilters = {
-            Airdrop = true,
-            Crate = true,
-            Backpack = true,
-            Ore = false,
-        },
-        TeamCheck = false,
-        MaxDistance = 1000,
-        PlayerColor = Color3.fromRGB(255, 255, 255),
-        BotColor = Color3.fromRGB(200, 200, 200),
-        SleeperColor = Color3.fromRGB(140, 140, 140),
-        LootColor = Color3.fromRGB(230, 230, 230),
+    -- ESP
+    ESP_Enabled = false,
+    ESP_Boxes = true,
+    ESP_Skeleton = false,
+    ESP_Names = true,
+    ESP_Health = true,
+    ESP_Weapon = true,
+    ESP_Armor = true,
+    ESP_Icons = true,
+    ESP_Distance = true,
+    ESP_MaxDist = 600,
+
+    ESP_Bots = false,
+    ESP_Sleepers = false,
+    ESP_Loot = false,
+    ESP_Airdrops = false,
+    ESP_LootDist = 300,
+    ESP_LootFilter = {
+        Crate = true,
+        Barrel = true,
+        Backpack = true,
+        Corpse = true,
+        Airdrop = true,
     },
-    AIM = {
-        Aimbot = false,
-        SilentAim = false,
-        Predict = false,
-        TriggerBot = false,
-        ShowFOV = true,
-        FOV = 120,
-        Smoothness = 0.25,
-        BulletSpeed = 800,
-        Gravity = 196.2,
-        TargetPart = "Head",
-        WallCheck = false,
-        TeamCheck = false,
-    },
-    MISC = {
-        NoRecoil = false,
-        NoSpread = false,
-        Fullbright = false,
-        FullbrightColor = Color3.fromRGB(255, 255, 255),
-        CustomFog = false,
-        FogColor = Color3.fromRGB(180, 180, 180),
-        FogEnd = 400,
-        BoostFPS = false,
-        CustomFOV = false,
-        FOVValue = 90,
-        Freecam = false,
-        FreecamSpeed = 1.5,
-        BulletTracer = false,
-        TracerColor = Color3.fromRGB(255, 255, 255),
-        AutoHeal = false,
-        HealThreshold = 55,
-        AutoReload = false,
-    },
-    CHAMS = {
-        Enemies = false,
-        EnemyColor = Color3.fromRGB(255, 255, 255),
-        EnemyTransparency = 0.4,
-        Arms = false,
-        ArmsColor = Color3.fromRGB(220, 220, 220),
-        ArmsMaterial = Enum.Material.ForceField,
-        Weapon = false,
-        WeaponColor = Color3.fromRGB(255, 255, 255),
-        WeaponMaterial = Enum.Material.Neon,
-    },
-    BUTTONS = {
-        Aimbot = false,
-        SilentAim = false,
-        Freecam = false,
-        TriggerBot = false,
-        ESP = false,
-    }
+
+    -- AIM
+    Aim_Enabled = false,
+    Aim_Silent = false,
+    Aim_Predict = true,
+    Aim_Triggerbot = false,
+    Aim_FOV = 120,
+    Aim_ShowFOV = true,
+    Aim_Smooth = 0.25,
+    Aim_TargetPart = "Head",
+    Aim_TeamCheck = false,
+    Aim_BulletSpeed = 900,
+
+    -- MISC
+    Misc_NoRecoil = false,
+    Misc_NoSpread = false,
+    Misc_Fullbright = false,
+    Misc_FullbrightColor = Color3.fromRGB(255, 255, 255),
+    Misc_CustomFog = false,
+    Misc_FogColor = Color3.fromRGB(180, 180, 180),
+    Misc_FogEnd = 500,
+    Misc_BoostFPS = false,
+    Misc_CustomFOV = false,
+    Misc_FOVValue = 90,
+    Misc_Freecam = false,
+    Misc_FreecamSpeed = 1.2,
+    Misc_BulletTracer = false,
+    Misc_TracerColor = Color3.fromRGB(255, 255, 255),
+    Misc_AutoHeal = false,
+    Misc_AutoHealThreshold = 55,
+    Misc_AutoReload = false,
+
+    -- CHAMS
+    Chams_Enemy = false,
+    Chams_EnemyColor = Color3.fromRGB(255, 255, 255),
+    Chams_EnemyMat = Enum.Material.ForceField,
+    Chams_Hands = false,
+    Chams_HandsColor = Color3.fromRGB(220, 220, 220),
+    Chams_HandsMat = Enum.Material.ForceField,
+    Chams_Weapon = false,
+    Chams_WeaponColor = Color3.fromRGB(255, 255, 255),
+    Chams_WeaponMat = Enum.Material.Neon,
+
+    -- FLOATING BUTTONS
+    Float_Aim = false,
+    Float_Silent = false,
+    Float_Freecam = false,
+    Float_Trigger = false,
 }
 
--- Utility: Draggable (Touch + Mouse)
-local function makeDraggable(frame, handle)
-    handle = handle or frame
+local Connections = {}
+local function Bind(sig, fn)
+    local c = sig:Connect(fn)
+    table.insert(Connections, c)
+    return c
+end
+
+-- ============================================================================
+-- 2. MINIMALIST B&W UI (MOBILE / DELTA)
+-- ============================================================================
+local GuiParent = (gethui and gethui()) or game:GetService("CoreGui")
+local ScreenGui = Instance.new("ScreenGui")
+ScreenGui.Name = "OcelHub_UI"
+ScreenGui.ResetOnSpawn = false
+ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+ScreenGui.Parent = GuiParent
+
+local C_BG = Color3.fromRGB(10, 10, 10)
+local C_PANEL = Color3.fromRGB(18, 18, 18)
+local C_BORDER = Color3.fromRGB(55, 55, 55)
+local C_TEXT = Color3.fromRGB(245, 245, 245)
+local C_MUTED = Color3.fromRGB(150, 150, 150)
+local C_WHITE = Color3.fromRGB(255, 255, 255)
+local C_BLACK = Color3.fromRGB(0, 0, 0)
+
+local function MakeCorner(obj, r)
+    local c = Instance.new("UICorner")
+    c.CornerRadius = UDim.new(0, r or 6)
+    c.Parent = obj
+    return c
+end
+
+local function MakeStroke(obj, col, thick)
+    local s = Instance.new("UIStroke")
+    s.Color = col or C_BORDER
+    s.Thickness = thick or 1
+    s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+    s.Parent = obj
+    return s
+end
+
+local function MakeDraggable(frame, handle)
     local dragging, dragInput, dragStart, startPos
-    handle.InputBegan:Connect(function(input)
+    handle = handle or frame
+    Bind(handle.InputBegan, function(input)
         if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
             dragging = true
             dragStart = input.Position
@@ -136,12 +155,12 @@ local function makeDraggable(frame, handle)
             end)
         end
     end)
-    handle.InputChanged:Connect(function(input)
+    Bind(handle.InputChanged, function(input)
         if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
             dragInput = input
         end
     end)
-    UserInputService.InputChanged:Connect(function(input)
+    Bind(UserInputService.InputChanged, function(input)
         if input == dragInput and dragging then
             local delta = input.Position - dragStart
             frame.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
@@ -149,1124 +168,875 @@ local function makeDraggable(frame, handle)
     end)
 end
 
--- UI Construction (Minimalist Black & White)
-local ScreenGui = Instance.new("ScreenGui")
-ScreenGui.Name = "OcelHubUI"
-ScreenGui.ResetOnSpawn = false
-ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-ScreenGui.Parent = getGuiParent()
-
--- Toggle Pill (Open/Close)
-local TogglePill = Instance.new("TextButton")
-TogglePill.Name = "TogglePill"
-TogglePill.Size = UDim2.new(0, 72, 0, 32)
-TogglePill.Position = UDim2.new(0, 16, 0, 60)
-TogglePill.BackgroundColor3 = Color3.fromRGB(12, 12, 12)
-TogglePill.Text = "OCEL"
-TogglePill.TextColor3 = Color3.fromRGB(255, 255, 255)
-TogglePill.Font = Enum.Font.GothamBold
-TogglePill.TextSize = 13
-TogglePill.AutoButtonColor = false
-TogglePill.Parent = ScreenGui
-Instance.new("UICorner", TogglePill).CornerRadius = UDim.new(1, 0)
-local pillStroke = Instance.new("UIStroke", TogglePill)
-pillStroke.Color = Color3.fromRGB(255, 255, 255)
-pillStroke.Thickness = 1.2
-makeDraggable(TogglePill)
+-- Toggle Pill (Always accessible)
+local ToggleBtn = Instance.new("TextButton")
+ToggleBtn.Name = "OcelToggle"
+ToggleBtn.Size = UDim2.new(0, 74, 0, 30)
+ToggleBtn.Position = UDim2.new(0, 16, 0, 80)
+ToggleBtn.BackgroundColor3 = C_BG
+ToggleBtn.Text = "OCEL"
+ToggleBtn.TextColor3 = C_WHITE
+ToggleBtn.Font = Enum.Font.GothamBold
+ToggleBtn.TextSize = 12
+ToggleBtn.Parent = ScreenGui
+MakeCorner(ToggleBtn, 15)
+MakeStroke(ToggleBtn, C_WHITE, 1.2)
+MakeDraggable(ToggleBtn)
 
 -- Main Window
-local MainFrame = Instance.new("Frame")
-MainFrame.Name = "MainFrame"
-MainFrame.Size = UDim2.new(0, 440, 0, 310)
-MainFrame.Position = UDim2.new(0.5, -220, 0.5, -155)
-MainFrame.BackgroundColor3 = Color3.fromRGB(10, 10, 10)
-MainFrame.BorderSizePixel = 0
-MainFrame.Parent = ScreenGui
-Instance.new("UICorner", MainFrame).CornerRadius = UDim.new(0, 10)
-local mainStroke = Instance.new("UIStroke", MainFrame)
-mainStroke.Color = Color3.fromRGB(60, 60, 60)
-mainStroke.Thickness = 1
+local Main = Instance.new("Frame")
+Main.Name = "Main"
+Main.Size = UDim2.new(0, 440, 0, 310)
+Main.Position = UDim2.new(0.5, -220, 0.5, -155)
+Main.BackgroundColor3 = C_BG
+Main.Visible = State.MenuOpen
+Main.Parent = ScreenGui
+MakeCorner(Main, 8)
+MakeStroke(Main, C_BORDER, 1)
 
--- TopBar
-local TopBar = Instance.new("Frame")
-TopBar.Size = UDim2.new(1, 0, 0, 36)
-TopBar.BackgroundColor3 = Color3.fromRGB(16, 16, 16)
-TopBar.BorderSizePixel = 0
-TopBar.Parent = MainFrame
-Instance.new("UICorner", TopBar).CornerRadius = UDim.new(0, 10)
-makeDraggable(MainFrame, TopBar)
+Bind(ToggleBtn.MouseButton1Click, function()
+    State.MenuOpen = not State.MenuOpen
+    Main.Visible = State.MenuOpen
+end)
+
+-- Header
+local Header = Instance.new("Frame")
+Header.Size = UDim2.new(1, 0, 0, 36)
+Header.BackgroundColor3 = C_PANEL
+Header.BorderSizePixel = 0
+Header.Parent = Main
+MakeCorner(Header, 8)
+MakeDraggable(Main, Header)
 
 local Title = Instance.new("TextLabel")
 Title.Size = UDim2.new(0, 160, 1, 0)
-Title.Position = UDim2.new(0, 14, 0, 0)
+Title.Position = UDim2.new(0, 12, 0, 0)
 Title.BackgroundTransparency = 1
 Title.Text = "OCEL-HUB"
-Title.TextColor3 = Color3.fromRGB(255, 255, 255)
+Title.TextColor3 = C_WHITE
 Title.Font = Enum.Font.GothamBold
-Title.TextSize = 14
+Title.TextSize = 13
 Title.TextXAlignment = Enum.TextXAlignment.Left
-Title.Parent = TopBar
+Title.Parent = Header
 
 local CloseBtn = Instance.new("TextButton")
-CloseBtn.Size = UDim2.new(0, 28, 0, 28)
-CloseBtn.Position = UDim2.new(1, -34, 0, 4)
-CloseBtn.BackgroundTransparency = 1
+CloseBtn.Size = UDim2.new(0, 26, 0, 26)
+CloseBtn.Position = UDim2.new(1, -32, 0, 5)
+CloseBtn.BackgroundColor3 = C_BG
 CloseBtn.Text = "—"
-CloseBtn.TextColor3 = Color3.fromRGB(200, 200, 200)
+CloseBtn.TextColor3 = C_WHITE
 CloseBtn.Font = Enum.Font.GothamBold
-CloseBtn.TextSize = 14
-CloseBtn.Parent = TopBar
-
-local function toggleMenu()
-    MainFrame.Visible = not MainFrame.Visible
-end
-TogglePill.MouseButton1Click:Connect(toggleMenu)
-CloseBtn.MouseButton1Click:Connect(toggleMenu)
+CloseBtn.TextSize = 12
+CloseBtn.Parent = Header
+MakeCorner(CloseBtn, 5)
+MakeStroke(CloseBtn, C_BORDER, 1)
+Bind(CloseBtn.MouseButton1Click, function()
+    State.MenuOpen = false
+    Main.Visible = false
+end)
 
 -- Tab Bar
 local TabBar = Instance.new("Frame")
-TabBar.Size = UDim2.new(0, 100, 1, -44)
-TabBar.Position = UDim2.new(0, 8, 0, 40)
-TabBar.BackgroundColor3 = Color3.fromRGB(15, 15, 15)
-TabBar.BorderSizePixel = 0
-TabBar.Parent = MainFrame
-Instance.new("UICorner", TabBar).CornerRadius = UDim.new(0, 8)
-local tabLayout = Instance.new("UIListLayout", TabBar)
-tabLayout.Padding = UDim.new(0, 4)
-tabLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
-local tabPad = Instance.new("UIPadding", TabBar)
-tabPad.PaddingTop = UDim.new(0, 6)
+TabBar.Size = UDim2.new(1, -16, 0, 28)
+TabBar.Position = UDim2.new(0, 8, 0, 42)
+TabBar.BackgroundTransparency = 1
+TabBar.Parent = Main
+
+local TabLayout = Instance.new("UIListLayout")
+TabLayout.FillDirection = Enum.FillDirection.Horizontal
+TabLayout.Padding = UDim.new(0, 6)
+TabLayout.Parent = TabBar
 
 -- Content Container
-local ContentHolder = Instance.new("Frame")
-ContentHolder.Size = UDim2.new(1, -122, 1, -44)
-ContentHolder.Position = UDim2.new(0, 114, 0, 40)
-ContentHolder.BackgroundColor3 = Color3.fromRGB(14, 14, 14)
-ContentHolder.BorderSizePixel = 0
-ContentHolder.Parent = MainFrame
-Instance.new("UICorner", ContentHolder).CornerRadius = UDim.new(0, 8)
+local Content = Instance.new("Frame")
+Content.Size = UDim2.new(1, -16, 1, -82)
+Content.Position = UDim2.new(0, 8, 0, 74)
+Content.BackgroundTransparency = 1
+Content.Parent = Main
 
-local Tabs = {}
+local Pages = {}
 local TabButtons = {}
 
-local function createTab(name)
-    local btn = Instance.new("TextButton")
-    btn.Size = UDim2.new(0, 88, 0, 30)
-    btn.BackgroundColor3 = Color3.fromRGB(22, 22, 22)
-    btn.Text = name
-    btn.TextColor3 = Color3.fromRGB(160, 160, 160)
-    btn.Font = Enum.Font.GothamSemibold
-    btn.TextSize = 12
-    btn.AutoButtonColor = false
-    btn.Parent = TabBar
-    Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 6)
+local function CreatePage(name)
+    local sc = Instance.new("ScrollingFrame")
+    sc.Name = name
+    sc.Size = UDim2.new(1, 0, 1, 0)
+    sc.BackgroundTransparency = 1
+    sc.BorderSizePixel = 0
+    sc.ScrollBarThickness = 3
+    sc.ScrollBarImageColor3 = C_WHITE
+    sc.AutomaticCanvasSize = Enum.AutomaticSize.Y
+    sc.CanvasSize = UDim2.new(0, 0, 0, 0)
+    sc.Visible = (name == State.ActiveTab)
+    sc.Parent = Content
 
-    local scroll = Instance.new("ScrollingFrame")
-    scroll.Size = UDim2.new(1, -10, 1, -10)
-    scroll.Position = UDim2.new(0, 5, 0, 5)
-    scroll.BackgroundTransparency = 1
-    scroll.BorderSizePixel = 0
-    scroll.ScrollBarThickness = 2
-    scroll.ScrollBarImageColor3 = Color3.fromRGB(255, 255, 255)
-    scroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
-    scroll.CanvasSize = UDim2.new(0, 0, 0, 0)
-    scroll.Visible = false
-    scroll.Parent = ContentHolder
-
-    local layout = Instance.new("UIListLayout", scroll)
+    local layout = Instance.new("UIListLayout")
     layout.Padding = UDim.new(0, 6)
-    local pad = Instance.new("UIPadding", scroll)
-    pad.PaddingRight = UDim.new(0, 6)
+    layout.Parent = sc
 
-    btn.MouseButton1Click:Connect(function()
-        for tName, tScroll in pairs(Tabs) do
-            tScroll.Visible = (tName == name)
-        end
-        for bName, bObj in pairs(TabButtons) do
-            if bName == name then
-                bObj.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
-                bObj.TextColor3 = Color3.fromRGB(10, 10, 10)
-            else
-                bObj.BackgroundColor3 = Color3.fromRGB(22, 22, 22)
-                bObj.TextColor3 = Color3.fromRGB(160, 160, 160)
-            end
+    Pages[name] = sc
+
+    local btn = Instance.new("TextButton")
+    btn.Size = UDim2.new(0, 80, 1, 0)
+    btn.BackgroundColor3 = (name == State.ActiveTab) and C_WHITE or C_PANEL
+    btn.Text = name
+    btn.TextColor3 = (name == State.ActiveTab) and C_BLACK or C_MUTED
+    btn.Font = Enum.Font.GothamBold
+    btn.TextSize = 11
+    btn.Parent = TabBar
+    MakeCorner(btn, 5)
+    MakeStroke(btn, C_BORDER, 1)
+
+    Bind(btn.MouseButton1Click, function()
+        State.ActiveTab = name
+        for k, p in pairs(Pages) do p.Visible = (k == name) end
+        for k, b in pairs(TabButtons) do
+            b.BackgroundColor3 = (k == name) and C_WHITE or C_PANEL
+            b.TextColor3 = (k == name) and C_BLACK or C_MUTED
         end
     end)
-
-    Tabs[name] = scroll
     TabButtons[name] = btn
-    return scroll
+    return sc
 end
 
--- UI Component Builders
-local ToggleUpdaters = {}
-
-local function addToggle(parent, text, default, callback, keyId)
+local function AddToggle(page, text, stateKey, callback)
     local row = Instance.new("Frame")
-    row.Size = UDim2.new(1, 0, 0, 32)
-    row.BackgroundColor3 = Color3.fromRGB(20, 20, 20)
-    row.Parent = parent
-    Instance.new("UICorner", row).CornerRadius = UDim.new(0, 6)
+    row.Size = UDim2.new(1, -6, 0, 32)
+    row.BackgroundColor3 = C_PANEL
+    row.Parent = page
+    MakeCorner(row, 6)
+    MakeStroke(row, C_BORDER, 1)
 
     local lbl = Instance.new("TextLabel")
     lbl.Size = UDim2.new(1, -56, 1, 0)
     lbl.Position = UDim2.new(0, 10, 0, 0)
     lbl.BackgroundTransparency = 1
     lbl.Text = text
-    lbl.TextColor3 = Color3.fromRGB(235, 235, 235)
+    lbl.TextColor3 = C_TEXT
     lbl.Font = Enum.Font.Gotham
     lbl.TextSize = 12
     lbl.TextXAlignment = Enum.TextXAlignment.Left
     lbl.Parent = row
 
-    local box = Instance.new("TextButton")
-    box.Size = UDim2.new(0, 38, 0, 20)
-    box.Position = UDim2.new(1, -46, 0.5, -10)
-    box.BackgroundColor3 = default and Color3.fromRGB(255, 255, 255) or Color3.fromRGB(40, 40, 40)
-    box.Text = ""
-    box.AutoButtonColor = false
-    box.Parent = row
-    Instance.new("UICorner", box).CornerRadius = UDim.new(1, 0)
+    local btn = Instance.new("TextButton")
+    btn.Size = UDim2.new(0, 42, 0, 20)
+    btn.Position = UDim2.new(1, -50, 0.5, -10)
+    btn.BackgroundColor3 = State[stateKey] and C_WHITE or C_BG
+    btn.Text = State[stateKey] and "ON" or "OFF"
+    btn.TextColor3 = State[stateKey] and C_BLACK or C_MUTED
+    btn.Font = Enum.Font.GothamBold
+    btn.TextSize = 10
+    btn.Parent = row
+    MakeCorner(btn, 4)
+    MakeStroke(btn, C_BORDER, 1)
 
-    local dot = Instance.new("Frame")
-    dot.Size = UDim2.new(0, 14, 0, 14)
-    dot.Position = default and UDim2.new(1, -17, 0.5, -7) or UDim2.new(0, 3, 0.5, -7)
-    dot.BackgroundColor3 = default and Color3.fromRGB(10, 10, 10) or Color3.fromRGB(180, 180, 180)
-    dot.Parent = box
-    Instance.new("UICorner", dot).CornerRadius = UDim.new(1, 0)
-
-    local state = default
-    local function setState(val)
-        state = val
-        box.BackgroundColor3 = state and Color3.fromRGB(255, 255, 255) or Color3.fromRGB(40, 40, 40)
-        dot.Position = state and UDim2.new(1, -17, 0.5, -7) or UDim2.new(0, 3, 0.5, -7)
-        dot.BackgroundColor3 = state and Color3.fromRGB(10, 10, 10) or Color3.fromRGB(180, 180, 180)
-        callback(state)
+    local function Refresh()
+        local v = State[stateKey]
+        btn.BackgroundColor3 = v and C_WHITE or C_BG
+        btn.Text = v and "ON" or "OFF"
+        btn.TextColor3 = v and C_BLACK or C_MUTED
     end
 
-    box.MouseButton1Click:Connect(function()
-        setState(not state)
+    Bind(btn.MouseButton1Click, function()
+        State[stateKey] = not State[stateKey]
+        Refresh()
+        if callback then callback(State[stateKey]) end
     end)
-
-    if keyId then
-        ToggleUpdaters[keyId] = setState
-    end
-    return setState
+    return Refresh
 end
 
-local function addSlider(parent, text, minVal, maxVal, default, step, callback)
+local function AddSlider(page, text, stateKey, minV, maxV, step, callback)
     local row = Instance.new("Frame")
-    row.Size = UDim2.new(1, 0, 0, 44)
-    row.BackgroundColor3 = Color3.fromRGB(20, 20, 20)
-    row.Parent = parent
-    Instance.new("UICorner", row).CornerRadius = UDim.new(0, 6)
+    row.Size = UDim2.new(1, -6, 0, 42)
+    row.BackgroundColor3 = C_PANEL
+    row.Parent = page
+    MakeCorner(row, 6)
+    MakeStroke(row, C_BORDER, 1)
 
     local lbl = Instance.new("TextLabel")
-    lbl.Size = UDim2.new(1, -20, 0, 20)
-    lbl.Position = UDim2.new(0, 10, 0, 2)
+    lbl.Size = UDim2.new(1, -20, 0, 18)
+    lbl.Position = UDim2.new(0, 10, 0, 3)
     lbl.BackgroundTransparency = 1
-    lbl.Text = text .. ": " .. tostring(default)
-    lbl.TextColor3 = Color3.fromRGB(235, 235, 235)
-    lbl.Font = Enum.Font.Gotham
-    lbl.TextSize = 12
-    lbl.TextXAlignment = Enum.TextXAlignment.Left
-    lbl.Parent = row
-
-    local bar = Instance.new("Frame")
-    bar.Size = UDim2.new(1, -20, 0, 6)
-    bar.Position = UDim2.new(0, 10, 0, 28)
-    bar.BackgroundColor3 = Color3.fromRGB(45, 45, 45)
-    bar.Parent = row
-    Instance.new("UICorner", bar).CornerRadius = UDim.new(1, 0)
-
-    local fill = Instance.new("Frame")
-    fill.Size = UDim2.new((default - minVal) / (maxVal - minVal), 0, 1, 0)
-    fill.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
-    fill.Parent = bar
-    Instance.new("UICorner", fill).CornerRadius = UDim.new(1, 0)
-
-    local dragging = false
-    local function update(input)
-        local rel = math.clamp((input.Position.X - bar.AbsolutePosition.X) / bar.AbsoluteSize.X, 0, 1)
-        local raw = minVal + (maxVal - minVal) * rel
-        local val = math.floor(raw / step + 0.5) * step
-        val = math.clamp(val, minVal, maxVal)
-        fill.Size = UDim2.new((val - minVal) / (maxVal - minVal), 0, 1, 0)
-        lbl.Text = text .. ": " .. string.format(step < 1 and "%.2f" or "%d", val)
-        callback(val)
-    end
-
-    bar.InputBegan:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-            dragging = true
-            update(input)
-        end
-    end)
-    UserInputService.InputChanged:Connect(function(input)
-        if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
-            update(input)
-        end
-    end)
-    UserInputService.InputEnded:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-            dragging = false
-        end
-    end)
-end
-
-local function addColorPresets(parent, text, callback)
-    local row = Instance.new("Frame")
-    row.Size = UDim2.new(1, 0, 0, 34)
-    row.BackgroundColor3 = Color3.fromRGB(20, 20, 20)
-    row.Parent = parent
-    Instance.new("UICorner", row).CornerRadius = UDim.new(0, 6)
-
-    local lbl = Instance.new("TextLabel")
-    lbl.Size = UDim2.new(0, 120, 1, 0)
-    lbl.Position = UDim2.new(0, 10, 0, 0)
-    lbl.BackgroundTransparency = 1
-    lbl.Text = text
-    lbl.TextColor3 = Color3.fromRGB(220, 220, 220)
+    lbl.Text = text .. ": " .. tostring(State[stateKey])
+    lbl.TextColor3 = C_TEXT
     lbl.Font = Enum.Font.Gotham
     lbl.TextSize = 11
     lbl.TextXAlignment = Enum.TextXAlignment.Left
     lbl.Parent = row
 
-    local colors = {
-        Color3.fromRGB(255, 255, 255),
-        Color3.fromRGB(255, 70, 70),
-        Color3.fromRGB(80, 255, 120),
-        Color3.fromRGB(80, 170, 255),
-        Color3.fromRGB(255, 210, 70),
-        Color3.fromRGB(190, 90, 255),
-    }
-    for i, c in ipairs(colors) do
-        local btn = Instance.new("TextButton")
-        btn.Size = UDim2.new(0, 18, 0, 18)
-        btn.Position = UDim2.new(1, -24 * (#colors - i + 1), 0.5, -9)
-        btn.BackgroundColor3 = c
-        btn.Text = ""
-        btn.Parent = row
-        Instance.new("UICorner", btn).CornerRadius = UDim.new(1, 0)
-        btn.MouseButton1Click:Connect(function() callback(c) end)
-    end
-end
+    local bar = Instance.new("Frame")
+    bar.Size = UDim2.new(1, -20, 0, 8)
+    bar.Position = UDim2.new(0, 10, 0, 26)
+    bar.BackgroundColor3 = C_BG
+    bar.Parent = row
+    MakeCorner(bar, 4)
 
-local function addMaterialPicker(parent, text, callback)
-    local mats = { Enum.Material.ForceField, Enum.Material.Neon, Enum.Material.Glass, Enum.Material.SmoothPlastic, Enum.Material.Metal }
-    local idx = 1
-    local btn = Instance.new("TextButton")
-    btn.Size = UDim2.new(1, 0, 0, 30)
-    btn.BackgroundColor3 = Color3.fromRGB(24, 24, 24)
-    btn.Text = text .. ": " .. mats[idx].Name
-    btn.TextColor3 = Color3.fromRGB(240, 240, 240)
-    btn.Font = Enum.Font.GothamSemibold
-    btn.TextSize = 11
-    btn.Parent = parent
-    Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 6)
-    btn.MouseButton1Click:Connect(function()
-        idx = (idx % #mats) + 1
-        btn.Text = text .. ": " .. mats[idx].Name
-        callback(mats[idx])
+    local fill = Instance.new("Frame")
+    local pct = math.clamp((State[stateKey] - minV) / (maxV - minV), 0, 1)
+    fill.Size = UDim2.new(pct, 0, 1, 0)
+    fill.BackgroundColor3 = C_WHITE
+    fill.Parent = bar
+    MakeCorner(fill, 4)
+
+    local sliding = false
+    local function Update(x)
+        local rel = math.clamp((x - bar.AbsolutePosition.X) / bar.AbsoluteSize.X, 0, 1)
+        local raw = minV + (maxV - minV) * rel
+        local val = math.floor(raw / step + 0.5) * step
+        val = math.clamp(val, minV, maxV)
+        State[stateKey] = val
+        fill.Size = UDim2.new((val - minV) / (maxV - minV), 0, 1, 0)
+        lbl.Text = text .. ": " .. tostring(val)
+        if callback then callback(val) end
+    end
+
+    Bind(bar.InputBegan, function(inp)
+        if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+            sliding = true
+            Update(inp.Position.X)
+        end
+    end)
+    Bind(UserInputService.InputChanged, function(inp)
+        if sliding and (inp.UserInputType == Enum.UserInputType.MouseMovement or inp.UserInputType == Enum.UserInputType.Touch) then
+            Update(inp.Position.X)
+        end
+    end)
+    Bind(UserInputService.InputEnded, function(inp)
+        if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+            sliding = false
+        end
     end)
 end
 
--- Create Tabs
-local TabESP = createTab("ESP")
-local TabAIM = createTab("AIM")
-local TabMISC = createTab("MISC")
-local TabCHAMS = createTab("CHAMS")
-local TabBTNS = createTab("BUTTONS")
+local function AddCycle(page, text, options, currentGetter, onSelect)
+    local row = Instance.new("Frame")
+    row.Size = UDim2.new(1, -6, 0, 32)
+    row.BackgroundColor3 = C_PANEL
+    row.Parent = page
+    MakeCorner(row, 6)
+    MakeStroke(row, C_BORDER, 1)
 
--- Activate first tab
-TabESP.Visible = true
-TabButtons["ESP"].BackgroundColor3 = Color3.fromRGB(255, 255, 255)
-TabButtons["ESP"].TextColor3 = Color3.fromRGB(10, 10, 10)
+    local lbl = Instance.new("TextLabel")
+    lbl.Size = UDim2.new(0.55, 0, 1, 0)
+    lbl.Position = UDim2.new(0, 10, 0, 0)
+    lbl.BackgroundTransparency = 1
+    lbl.Text = text
+    lbl.TextColor3 = C_TEXT
+    lbl.Font = Enum.Font.Gotham
+    lbl.TextSize = 12
+    lbl.TextXAlignment = Enum.TextXAlignment.Left
+    lbl.Parent = row
 
--- Populate ESP Tab
-addToggle(TabESP, "ESP Master", Config.ESP.Enabled, function(v) Config.ESP.Enabled = v end, "ESP")
-addToggle(TabESP, "Boxes", Config.ESP.Boxes, function(v) Config.ESP.Boxes = v end)
-addToggle(TabESP, "Skeleton", Config.ESP.Skeleton, function(v) Config.ESP.Skeleton = v end)
-addToggle(TabESP, "Names & Distance", Config.ESP.Names, function(v) Config.ESP.Names = v end)
-addToggle(TabESP, "HP Bar", Config.ESP.HP, function(v) Config.ESP.HP = v end)
-addToggle(TabESP, "Weapon & Armor", Config.ESP.Weapon, function(v) Config.ESP.Weapon = v; Config.ESP.Armor = v end)
-addToggle(TabESP, "Weapon/Armor Icons", Config.ESP.Icons, function(v) Config.ESP.Icons = v end)
-addToggle(TabESP, "Bots / NPC ESP", Config.ESP.Bots, function(v) Config.ESP.Bots = v end)
-addToggle(TabESP, "Sleepers ESP", Config.ESP.Sleepers, function(v) Config.ESP.Sleepers = v end)
-addToggle(TabESP, "Loot / Airdrops ESP", Config.ESP.Loot, function(v) Config.ESP.Loot = v end)
-addToggle(TabESP, "Filter: Airdrops (SupplyDrop)", Config.ESP.LootFilters.Airdrop, function(v) Config.ESP.LootFilters.Airdrop = v end)
-addToggle(TabESP, "Filter: Crates", Config.ESP.LootFilters.Crate, function(v) Config.ESP.LootFilters.Crate = v end)
-addToggle(TabESP, "Filter: Backpacks / Loot", Config.ESP.LootFilters.Backpack, function(v) Config.ESP.LootFilters.Backpack = v end)
-addToggle(TabESP, "Filter: Ore / Nodes", Config.ESP.LootFilters.Ore, function(v) Config.ESP.LootFilters.Ore = v end)
-addSlider(TabESP, "Loot Distance", 50, 2000, Config.ESP.LootDistance, 50, function(v) Config.ESP.LootDistance = v end)
-addSlider(TabESP, "Player Distance", 100, 2000, Config.ESP.MaxDistance, 50, function(v) Config.ESP.MaxDistance = v end)
-
--- Populate AIM Tab
-addToggle(TabAIM, "Aimbot", Config.AIM.Aimbot, function(v) Config.AIM.Aimbot = v end, "Aimbot")
-addToggle(TabAIM, "Silent Aim", Config.AIM.SilentAim, function(v) Config.AIM.SilentAim = v end, "SilentAim")
-addToggle(TabAIM, "Prediction", Config.AIM.Predict, function(v) Config.AIM.Predict = v end)
-addToggle(TabAIM, "TriggerBot", Config.AIM.TriggerBot, function(v) Config.AIM.TriggerBot = v end, "TriggerBot")
-addToggle(TabAIM, "Show FOV Circle", Config.AIM.ShowFOV, function(v) Config.AIM.ShowFOV = v end)
-addToggle(TabAIM, "Wall Check", Config.AIM.WallCheck, function(v) Config.AIM.WallCheck = v end)
-addToggle(TabAIM, "Team Check", Config.AIM.TeamCheck, function(v) Config.AIM.TeamCheck = v end)
-addSlider(TabAIM, "FOV Radius", 30, 400, Config.AIM.FOV, 5, function(v) Config.AIM.FOV = v end)
-addSlider(TabAIM, "Smoothness", 0.05, 1, Config.AIM.Smoothness, 0.05, function(v) Config.AIM.Smoothness = v end)
-addSlider(TabAIM, "Bullet Speed", 200, 2000, Config.AIM.BulletSpeed, 50, function(v) Config.AIM.BulletSpeed = v end)
-
--- Populate MISC Tab
-addToggle(TabMISC, "No Recoil", Config.MISC.NoRecoil, function(v) Config.MISC.NoRecoil = v end)
-addToggle(TabMISC, "No Spread", Config.MISC.NoSpread, function(v) Config.MISC.NoSpread = v end)
-addToggle(TabMISC, "Fullbright", Config.MISC.Fullbright, function(v) Config.MISC.Fullbright = v end)
-addColorPresets(TabMISC, "Fullbright Color", function(c) Config.MISC.FullbrightColor = c end)
-addToggle(TabMISC, "Custom Fog", Config.MISC.CustomFog, function(v) Config.MISC.CustomFog = v end)
-addColorPresets(TabMISC, "Fog Color", function(c) Config.MISC.FogColor = c end)
-addSlider(TabMISC, "Fog End", 50, 2000, Config.MISC.FogEnd, 50, function(v) Config.MISC.FogEnd = v end)
-addToggle(TabMISC, "Boost FPS", Config.MISC.BoostFPS, function(v) Config.MISC.BoostFPS = v end)
-addToggle(TabMISC, "Custom FOV", Config.MISC.CustomFOV, function(v) Config.MISC.CustomFOV = v end)
-addSlider(TabMISC, "Camera FOV", 60, 120, Config.MISC.FOVValue, 1, function(v) Config.MISC.FOVValue = v end)
-addToggle(TabMISC, "Freecam", Config.MISC.Freecam, function(v) Config.MISC.Freecam = v end, "Freecam")
-addSlider(TabMISC, "Freecam Speed", 0.5, 5, Config.MISC.FreecamSpeed, 0.25, function(v) Config.MISC.FreecamSpeed = v end)
-addToggle(TabMISC, "Bullet Tracer", Config.MISC.BulletTracer, function(v) Config.MISC.BulletTracer = v end)
-addColorPresets(TabMISC, "Tracer Color", function(c) Config.MISC.TracerColor = c end)
-addToggle(TabMISC, "Auto Heal", Config.MISC.AutoHeal, function(v) Config.MISC.AutoHeal = v end)
-addSlider(TabMISC, "Heal Threshold HP", 10, 90, Config.MISC.HealThreshold, 5, function(v) Config.MISC.HealThreshold = v end)
-addToggle(TabMISC, "Auto Reload", Config.MISC.AutoReload, function(v) Config.MISC.AutoReload = v end)
-
--- Populate CHAMS Tab
-addToggle(TabCHAMS, "Enemy Chams", Config.CHAMS.Enemies, function(v) Config.CHAMS.Enemies = v end)
-addColorPresets(TabCHAMS, "Enemy Color", function(c) Config.CHAMS.EnemyColor = c end)
-addToggle(TabCHAMS, "My Arms Chams", Config.CHAMS.Arms, function(v) Config.CHAMS.Arms = v end)
-addColorPresets(TabCHAMS, "Arms Color", function(c) Config.CHAMS.ArmsColor = c end)
-addMaterialPicker(TabCHAMS, "Arms Material", function(m) Config.CHAMS.ArmsMaterial = m end)
-addToggle(TabCHAMS, "My Weapon Chams", Config.CHAMS.Weapon, function(v) Config.CHAMS.Weapon = v end)
-addColorPresets(TabCHAMS, "Weapon Color", function(c) Config.CHAMS.WeaponColor = c end)
-addMaterialPicker(TabCHAMS, "Weapon Material", function(m) Config.CHAMS.WeaponMaterial = m end)
-
--- External Floating Buttons
-local FloatingButtons = {}
-local function createFloatingButton(label, keyId, defaultPos, getter, setter)
     local btn = Instance.new("TextButton")
-    btn.Name = "Float_" .. keyId
-    btn.Size = UDim2.new(0, 62, 0, 62)
-    btn.Position = defaultPos
-    btn.BackgroundColor3 = Color3.fromRGB(12, 12, 12)
-    btn.BackgroundTransparency = 0.15
-    btn.Text = label
-    btn.TextColor3 = Color3.fromRGB(255, 255, 255)
+    btn.Size = UDim2.new(0.4, -10, 0, 22)
+    btn.Position = UDim2.new(0.6, 0, 0.5, -11)
+    btn.BackgroundColor3 = C_BG
+    btn.Text = tostring(currentGetter())
+    btn.TextColor3 = C_WHITE
     btn.Font = Enum.Font.GothamBold
-    btn.TextSize = 11
-    btn.Visible = false
-    btn.Parent = ScreenGui
-    Instance.new("UICorner", btn).CornerRadius = UDim.new(1, 0)
-    local st = Instance.new("UIStroke", btn)
-    st.Color = Color3.fromRGB(110, 110, 110)
-    st.Thickness = 1.5
-    makeDraggable(btn)
+    btn.TextSize = 10
+    btn.Parent = row
+    MakeCorner(btn, 4)
+    MakeStroke(btn, C_BORDER, 1)
 
-    local function syncVisual()
-        local active = getter()
-        st.Color = active and Color3.fromRGB(255, 255, 255) or Color3.fromRGB(90, 90, 90)
-        btn.BackgroundColor3 = active and Color3.fromRGB(35, 35, 35) or Color3.fromRGB(12, 12, 12)
-    end
-
-    btn.MouseButton1Click:Connect(function()
-        local nextVal = not getter()
-        setter(nextVal)
-        if ToggleUpdaters[keyId] then
-            ToggleUpdaters[keyId](nextVal)
-        end
-        syncVisual()
+    local idx = 1
+    Bind(btn.MouseButton1Click, function()
+        idx = (idx % #options) + 1
+        onSelect(options[idx])
+        btn.Text = tostring(currentGetter())
     end)
-
-    FloatingButtons[keyId] = { Button = btn, Sync = syncVisual }
-    return btn
 end
 
-createFloatingButton("AIM", "Aimbot", UDim2.new(1, -85, 0.35, 0), function() return Config.AIM.Aimbot end, function(v) Config.AIM.Aimbot = v end)
-createFloatingButton("SILENT", "SilentAim", UDim2.new(1, -85, 0.48, 0), function() return Config.AIM.SilentAim end, function(v) Config.AIM.SilentAim = v end)
-createFloatingButton("FREE\nCAM", "Freecam", UDim2.new(1, -85, 0.61, 0), function() return Config.MISC.Freecam end, function(v) Config.MISC.Freecam = v end)
-createFloatingButton("TRIG", "TriggerBot", UDim2.new(1, -155, 0.48, 0), function() return Config.AIM.TriggerBot end, function(v) Config.AIM.TriggerBot = v end)
-createFloatingButton("ESP", "ESP", UDim2.new(1, -155, 0.35, 0), function() return Config.ESP.Enabled end, function(v) Config.ESP.Enabled = v end)
-
-addToggle(TabBTNS, "Button: Aimbot", false, function(v) FloatingButtons.Aimbot.Button.Visible = v; FloatingButtons.Aimbot.Sync() end)
-addToggle(TabBTNS, "Button: Silent Aim", false, function(v) FloatingButtons.SilentAim.Button.Visible = v; FloatingButtons.SilentAim.Sync() end)
-addToggle(TabBTNS, "Button: Freecam", false, function(v) FloatingButtons.Freecam.Button.Visible = v; FloatingButtons.Freecam.Sync() end)
-addToggle(TabBTNS, "Button: TriggerBot", false, function(v) FloatingButtons.TriggerBot.Button.Visible = v; FloatingButtons.TriggerBot.Sync() end)
-addToggle(TabBTNS, "Button: ESP", false, function(v) FloatingButtons.ESP.Button.Visible = v; FloatingButtons.ESP.Sync() end)
+local pESP   = CreatePage("ESP")
+local pAIM   = CreatePage("AIM")
+local pMISC  = CreatePage("MISC")
+local pCHAMS = CreatePage("CHAMS")
+local pBINDS = CreatePage("BINDS")
 
 -- ============================================================================
--- CORE LOGIC: ESP, AIM, MISC, CHAMS
+-- 3. FLOATING INTERACTIVE BUTTONS (OUTSIDE MENU)
 -- ============================================================================
+local FloatingButtons = {}
+local function CreateFloatingButton(key, label, stateKey, pos, onToggle)
+    local b = Instance.new("TextButton")
+    b.Name = "Float_" .. key
+    b.Size = UDim2.new(0, 76, 0, 32)
+    b.Position = pos
+    b.BackgroundColor3 = State[stateKey] and C_WHITE or C_BG
+    b.Text = label
+    b.TextColor3 = State[stateKey] and C_BLACK or C_WHITE
+    b.Font = Enum.Font.GothamBold
+    b.TextSize = 11
+    b.Visible = State["Float_" .. key]
+    b.Parent = ScreenGui
+    MakeCorner(b, 16)
+    MakeStroke(b, C_WHITE, 1.2)
+    MakeDraggable(b)
 
-local hasDrawing = pcall(function() return Drawing.new("Line") end)
-local FOVCircle = hasDrawing and Drawing.new("Circle") or nil
-if FOVCircle then
-    FOVCircle.Color = Color3.fromRGB(255, 255, 255)
-    FOVCircle.Thickness = 1
-    FOVCircle.NumSides = 64
-    FOVCircle.Filled = false
-    FOVCircle.Transparency = 0.7
+    Bind(b.MouseButton1Click, function()
+        State[stateKey] = not State[stateKey]
+        b.BackgroundColor3 = State[stateKey] and C_WHITE or C_BG
+        b.TextColor3 = State[stateKey] and C_BLACK or C_WHITE
+        if onToggle then onToggle(State[stateKey]) end
+    end)
+    FloatingButtons[key] = b
 end
 
--- Helper: Get Character Info (Weapon, Armor, Icon)
-local function getEquipmentInfo(char)
-    local weaponName, armorName, iconId = "None", "None", ""
-    for _, child in ipairs(char:GetChildren()) do
-        if child:IsA("Tool") then
-            weaponName = child.Name
-            if child.TextureId and child.TextureId ~= "" then
-                iconId = child.TextureId
-            end
-        elseif child:IsA("Accessory") or child:IsA("Model") then
-            local n = child.Name:lower()
-            if n:find("armor") or n:find("vest") or n:find("helmet") or n:find("chest") or n:find("hazmat") then
-                armorName = child.Name
+-- ============================================================================
+-- 4. ENTITY CACHE & ESP ENGINE (OPTIMIZED, ZERO-FREEZE)
+-- ============================================================================
+local CachedTargets = {} -- {model, root, hum, isBot, isSleeper, name}
+local CachedLoot = {}    -- {obj, root, kind, name}
+
+local function IsSleeper(model)
+    local n = model.Name:lower()
+    if n:find("sleeper") or model:GetAttribute("Sleeper") or model:FindFirstChild("Sleeper") then
+        return true
+    end
+    return false
+end
+
+local function IsBot(model)
+    if Players:GetPlayerFromCharacter(model) then return false end
+    local n = model.Name:lower()
+    if n:find("bot") or n:find("npc") or n:find("scientist") or n:find("bandit") or model:GetAttribute("IsBot") then
+        return true
+    end
+    return model:FindFirstChildOfClass("Humanoid") ~= nil
+end
+
+local function ClassifyLoot(obj)
+    local n = obj.Name:lower()
+    if n:find("airdrop") or n:find("supply") then return "Airdrop" end
+    if n:find("crate") or n:find("box") or n:find("chest") then return "Crate" end
+    if n:find("barrel") then return "Barrel" end
+    if n:find("backpack") or n:find("bag") then return "Backpack" end
+    if n:find("corpse") or n:find("dead") then return "Corpse" end
+    return nil
+end
+
+local function RefreshCache()
+    local newTargets, newLoot = {}, {}
+    local myChar = LocalPlayer.Character
+
+    for _, pl in ipairs(Players:GetPlayers()) do
+        if pl ~= LocalPlayer and pl.Character then
+            local root = pl.Character:FindFirstChild("HumanoidRootPart") or pl.Character:FindFirstChild("UpperTorso") or pl.Character:FindFirstChild("Torso")
+            local hum = pl.Character:FindFirstChildOfClass("Humanoid")
+            if root and hum and hum.Health > 0 then
+                table.insert(newTargets, {
+                    model = pl.Character,
+                    root = root,
+                    hum = hum,
+                    isBot = false,
+                    isSleeper = IsSleeper(pl.Character),
+                    name = pl.DisplayName or pl.Name,
+                })
             end
         end
     end
-    return weaponName, armorName, iconId
+
+    for _, desc in ipairs(Workspace:GetChildren()) do
+        if desc ~= myChar and desc:IsA("Model") then
+            local hum = desc:FindFirstChildOfClass("Humanoid")
+            local root = desc:FindFirstChild("HumanoidRootPart") or desc:FindFirstChild("Torso") or desc.PrimaryPart
+            if hum and root and hum.Health > 0 and not Players:GetPlayerFromCharacter(desc) then
+                table.insert(newTargets, {
+                    model = desc,
+                    root = root,
+                    hum = hum,
+                    isBot = IsBot(desc),
+                    isSleeper = IsSleeper(desc),
+                    name = desc.Name,
+                })
+            else
+                local kind = ClassifyLoot(desc)
+                if kind and (desc.PrimaryPart or desc:FindFirstChildWhichIsA("BasePart")) then
+                    table.insert(newLoot, {
+                        obj = desc,
+                        root = desc.PrimaryPart or desc:FindFirstChildWhichIsA("BasePart"),
+                        kind = kind,
+                        name = desc.Name,
+                    })
+                end
+            end
+        end
+    end
+
+    CachedTargets = newTargets
+    CachedLoot = newLoot
 end
 
--- ESP Pool
-local ESPCache = {}
-local function createESPObject()
-    if not hasDrawing then return nil end
-    local obj = {
-        Box = Drawing.new("Square"),
-        Name = Drawing.new("Text"),
-        Info = Drawing.new("Text"),
-        HPBar = Drawing.new("Line"),
-        HPBack = Drawing.new("Line"),
-        Skeleton = {},
-    }
-    obj.Box.Thickness = 1
-    obj.Box.Filled = false
-    obj.Name.Size = 13
-    obj.Name.Center = true
-    obj.Name.Outline = true
-    obj.Info.Size = 11
-    obj.Info.Center = true
-    obj.Info.Outline = true
-    obj.HPBack.Thickness = 3
-    obj.HPBack.Color = Color3.fromRGB(15, 15, 15)
-    obj.HPBar.Thickness = 2
-    for i = 1, 14 do
+-- Drawing / Billboard Pool
+local ESPPool = {}
+local function GetESP(model)
+    if ESPPool[model] then return ESPPool[model] end
+    local box = Drawing.new("Square")
+    box.Thickness = 1.2
+    box.Filled = false
+    box.Color = C_WHITE
+    box.Visible = false
+
+    local txt = Drawing.new("Text")
+    txt.Size = 13
+    txt.Center = true
+    txt.Outline = true
+    txt.Color = C_WHITE
+    txt.Visible = false
+
+    local hpBg = Drawing.new("Line")
+    hpBg.Thickness = 3
+    hpBg.Color = C_BLACK
+    hpBg.Visible = false
+
+    local hpBar = Drawing.new("Line")
+    hpBar.Thickness = 1.5
+    hpBar.Color = C_WHITE
+    hpBar.Visible = false
+
+    local skel = {}
+    for i = 1, 6 do
         local l = Drawing.new("Line")
         l.Thickness = 1
-        table.insert(obj.Skeleton, l)
+        l.Color = C_WHITE
+        l.Visible = false
+        skel[i] = l
     end
-    return obj
+
+    ESPPool[model] = { box = box, txt = txt, hpBg = hpBg, hpBar = hpBar, skel = skel }
+    return ESPPool[model]
 end
 
-local function hideESP(obj)
-    if not obj then return end
-    obj.Box.Visible = false
-    obj.Name.Visible = false
-    obj.Info.Visible = false
-    obj.HPBar.Visible = false
-    obj.HPBack.Visible = false
-    for _, l in ipairs(obj.Skeleton) do l.Visible = false end
+local function HideESP(e)
+    e.box.Visible = false
+    e.txt.Visible = false
+    e.hpBg.Visible = false
+    e.hpBar.Visible = false
+    for _, l in ipairs(e.skel) do l.Visible = false end
 end
 
-local R15Pairs = {
-    {"Head", "UpperTorso"}, {"UpperTorso", "LowerTorso"},
-    {"UpperTorso", "LeftUpperArm"}, {"LeftUpperArm", "LeftLowerArm"}, {"LeftLowerArm", "LeftHand"},
-    {"UpperTorso", "RightUpperArm"}, {"RightUpperArm", "RightLowerArm"}, {"RightLowerArm", "RightHand"},
-    {"LowerTorso", "LeftUpperLeg"}, {"LeftUpperLeg", "LeftLowerLeg"}, {"LeftLowerLeg", "LeftFoot"},
-    {"LowerTorso", "RightUpperLeg"}, {"RightUpperLeg", "RightLowerLeg"}, {"RightLowerLeg", "RightFoot"},
-}
-
--- Icon Billboard Cache
-local IconBillboards = {}
-local function updateIconBillboard(char, show, iconId)
-    local head = char:FindFirstChild("Head")
-    if not head then return end
-    local bb = IconBillboards[char]
-    if not show or iconId == "" then
-        if bb then bb.Enabled = false end
-        return
-    end
-    if not bb then
-        bb = Instance.new("BillboardGui")
-        bb.Name = "OcelIcon"
-        bb.Size = UDim2.new(0, 28, 0, 28)
-        bb.StudsOffset = Vector3.new(0, 2.8, 0)
-        bb.AlwaysOnTop = true
-        bb.Parent = head
-        local img = Instance.new("ImageLabel", bb)
-        img.Size = UDim2.new(1, 0, 1, 0)
-        img.BackgroundTransparency = 1
-        img.ScaleType = Enum.ScaleType.Fit
-        IconBillboards[char] = bb
-    end
-    bb.Enabled = true
-    bb:FindFirstChildOfClass("ImageLabel").Image = iconId
+local LootLabels = {}
+local function GetLootDraw(obj)
+    if LootLabels[obj] then return LootLabels[obj] end
+    local t = Drawing.new("Text")
+    t.Size = 12
+    t.Center = true
+    t.Outline = true
+    t.Color = C_WHITE
+    t.Visible = false
+    LootLabels[obj] = t
+    return t
 end
 
--- World / Loot / Bots / Sleepers Scanner (event-driven, no periodic GetDescendants freeze)
-local WorldTargets = { Bots = {}, Sleepers = {}, Loot = {} }
+local function GetWeaponAndArmorInfo(model)
+    local weaponName = "None"
+    local tool = model:FindFirstChildOfClass("Tool")
+    if tool then weaponName = tool.Name end
 
-local function classifyWorldModel(inst)
-    if not inst:IsA("Model") or Players:GetPlayerFromCharacter(inst) then return end
-    local n = inst.Name:lower()
-    local hum = inst:FindFirstChildOfClass("Humanoid")
-    local root = inst:FindFirstChild("HumanoidRootPart") or inst.PrimaryPart
-    if hum and root and hum.Health > 0 then
-        if n:find("sleeper") or inst:GetAttribute("Sleeper") then
-            WorldTargets.Sleepers[inst] = inst
-        else
-            WorldTargets.Bots[inst] = inst
+    local armorList = {}
+    for _, ch in ipairs(model:GetChildren()) do
+        local n = ch.Name:lower()
+        if n:find("helmet") or n:find("vest") or n:find("armor") or n:find("chestplate") then
+            table.insert(armorList, ch.Name)
         end
+    end
+    local armorStr = (#armorList > 0) and table.concat(armorList, ",") or "None"
+    return weaponName, armorStr
+end
+
+local function UpdateESP()
+    local camPos = Camera.CFrame.Position
+
+    -- Cleanup stale
+    for m, e in pairs(ESPPool) do
+        if not m.Parent then
+            HideESP(e)
+        end
+    end
+
+    if not State.ESP_Enabled then
+        for _, e in pairs(ESPPool) do HideESP(e) end
     else
-        local cat = nil
-        if n:find("supplydrop") or n:find("airdrop") then
-            cat = "Airdrop"
-        elseif n:find("crate") or n:find("military") or n:find("elite") then
-            cat = "Crate"
-        elseif n:find("backpack") or n:find("loot") or n:find("stash") then
-            cat = "Loot"
-        elseif n:find("ore") or n:find("sulfur") or n:find("metal") or n:find("stone") then
-            cat = "Ore"
-        end
-        if cat then
-            local posPart = inst.PrimaryPart or inst:FindFirstChildWhichIsA("BasePart")
-            if posPart then
-                WorldTargets.Loot[inst] = { Model = inst, Part = posPart, Category = cat }
-            end
-        end
-    end
-end
+        for _, t in ipairs(CachedTargets) do
+            local e = GetESP(t.model)
+            local show = true
+            if t.isBot and not State.ESP_Bots then show = false end
+            if t.isSleeper and not State.ESP_Sleepers then show = false end
 
-task.spawn(function()
-    local children = Workspace:GetChildren()
-    for i, child in ipairs(children) do
-        classifyWorldModel(child)
-        if i % 50 == 0 then task.wait() end
-    end
-end)
+            local dist = (t.root.Position - camPos).Magnitude
+            if dist > State.ESP_MaxDist then show = false end
 
-Workspace.ChildAdded:Connect(function(child)
-    task.defer(classifyWorldModel, child)
-end)
+            if not show then
+                HideESP(e)
+            else
+                local pos, onScreen = Camera:WorldToViewportPoint(t.root.Position)
+                if not onScreen then
+                    HideESP(e)
+                else
+                    local h = math.clamp(2200 / math.max(pos.Z, 1), 16, 260)
+                    local w = h * 0.58
+                    local x = pos.X - w * 0.5
+                    local y = pos.Y - h * 0.5
 
-Workspace.ChildRemoved:Connect(function(child)
-    WorldTargets.Bots[child] = nil
-    WorldTargets.Sleepers[child] = nil
-    WorldTargets.Loot[child] = nil
-end)
+                    e.box.Visible = State.ESP_Boxes
+                    if State.ESP_Boxes then
+                        e.box.Size = Vector2.new(w, h)
+                        e.box.Position = Vector2.new(x, y)
+                        e.box.Color = t.isSleeper and C_MUTED or C_WHITE
+                    end
 
--- Aimbot Target Finder
-local function getClosestTarget()
-    local bestTarget, bestDist = nil, Config.AIM.FOV
-    local center = Vector2.new(Camera.ViewportSize.X / 2, Camera.ViewportSize.Y / 2)
-    for _, plr in ipairs(Players:GetPlayers()) do
-        if plr ~= LocalPlayer and plr.Character then
-            if Config.AIM.TeamCheck and plr.Team == LocalPlayer.Team then continue end
-            local hum = plr.Character:FindFirstChildOfClass("Humanoid")
-            local part = plr.Character:FindFirstChild(Config.AIM.TargetPart) or plr.Character:FindFirstChild("HumanoidRootPart")
-            if hum and hum.Health > 0 and part then
-                local pos, onScreen = Camera:WorldToViewportPoint(part.Position)
-                if onScreen then
-                    local dist = (Vector2.new(pos.X, pos.Y) - center).Magnitude
-                    if dist < bestDist then
-                        if Config.AIM.WallCheck then
-                            local rayParams = RaycastParams.new()
-                            rayParams.FilterType = Enum.RaycastFilterType.Exclude
-                            rayParams.FilterDescendantsInstances = { LocalPlayer.Character, Camera }
-                            local res = Workspace:Raycast(Camera.CFrame.Position, part.Position - Camera.CFrame.Position, rayParams)
-                            if res and not res.Instance:IsDescendantOf(plr.Character) then
-                                continue
+                    local hpPct = math.clamp(t.hum.Health / math.max(t.hum.MaxHealth, 1), 0, 1)
+                    e.hpBg.Visible = State.ESP_Health
+                    e.hpBar.Visible = State.ESP_Health
+                    if State.ESP_Health then
+                        e.hpBg.From = Vector2.new(x - 5, y)
+                        e.hpBg.To = Vector2.new(x - 5, y + h)
+                        e.hpBar.From = Vector2.new(x - 5, y + h)
+                        e.hpBar.To = Vector2.new(x - 5, y + h - (h * hpPct))
+                    end
+
+                    local parts = {}
+                    if State.ESP_Names then table.insert(parts, t.name) end
+                    if State.ESP_Distance then table.insert(parts, string.format("[%dm]", math.floor(dist))) end
+                    if State.ESP_Weapon or State.ESP_Armor then
+                        local wName, aName = GetWeaponAndArmorInfo(t.model)
+                        if State.ESP_Weapon and wName ~= "None" then table.insert(parts, "[" .. wName .. "]") end
+                        if State.ESP_Armor and aName ~= "None" then table.insert(parts, "{" .. aName .. "}") end
+                    end
+                    e.txt.Visible = (#parts > 0)
+                    if e.txt.Visible then
+                        e.txt.Text = table.concat(parts, " ")
+                        e.txt.Position = Vector2.new(pos.X, y - 16)
+                    end
+
+                    -- Skeleton (Head-Torso-Limbs)
+                    if State.ESP_Skeleton then
+                        local head = t.model:FindFirstChild("Head")
+                        local torso = t.model:FindFirstChild("UpperTorso") or t.model:FindFirstChild("Torso")
+                        local lArm = t.model:FindFirstChild("LeftUpperArm") or t.model:FindFirstChild("Left Arm")
+                        local rArm = t.model:FindFirstChild("RightUpperArm") or t.model:FindFirstChild("Right Arm")
+                        local lLeg = t.model:FindFirstChild("LeftUpperLeg") or t.model:FindFirstChild("Left Leg")
+                        local rLeg = t.model:FindFirstChild("RightUpperLeg") or t.model:FindFirstChild("Right Leg")
+                        local pairsList = {
+                            {head, torso}, {torso, lArm}, {torso, rArm}, {torso, lLeg}, {torso, rLeg}
+                        }
+                        for i, p in ipairs(pairsList) do
+                            local line = e.skel[i]
+                            if p[1] and p[2] then
+                                local p1, s1 = Camera:WorldToViewportPoint(p[1].Position)
+                                local p2, s2 = Camera:WorldToViewportPoint(p[2].Position)
+                                if s1 and s2 then
+                                    line.From = Vector2.new(p1.X, p1.Y)
+                                    line.To = Vector2.new(p2.X, p2.Y)
+                                    line.Visible = true
+                                else
+                                    line.Visible = false
+                                end
+                            else
+                                line.Visible = false
                             end
                         end
-                        bestDist = dist
-                        bestTarget = part
+                    else
+                        for _, l in ipairs(e.skel) do l.Visible = false end
                     end
                 end
             end
         end
     end
-    return bestTarget
+
+    -- Loot & Airdrops
+    for _, l in ipairs(CachedLoot) do
+        local d = GetLootDraw(l.obj)
+        local show = (l.kind == "Airdrop" and State.ESP_Airdrops) or (l.kind ~= "Airdrop" and State.ESP_Loot and State.ESP_LootFilter[l.kind])
+        local dist = (l.root.Position - camPos).Magnitude
+        if show and dist <= State.ESP_LootDist then
+            local p, on = Camera:WorldToViewportPoint(l.root.Position)
+            if on then
+                d.Text = string.format("%s [%dm]", l.kind, math.floor(dist))
+                d.Position = Vector2.new(p.X, p.Y)
+                d.Visible = true
+            else
+                d.Visible = false
+            end
+        else
+            d.Visible = false
+        end
+    end
 end
 
-local function predictPosition(part)
-    if not Config.AIM.Predict then return part.Position end
+-- ============================================================================
+-- 5. AIMBOT / SILENT AIM / PREDICT / TRIGGERBOT
+-- ============================================================================
+local FOVCircle = Drawing.new("Circle")
+FOVCircle.Thickness = 1
+FOVCircle.NumSides = 48
+FOVCircle.Color = C_WHITE
+FOVCircle.Filled = false
+FOVCircle.Visible = false
+
+local function GetClosestTarget()
+    local center = Vector2.new(Camera.ViewportSize.X * 0.5, Camera.ViewportSize.Y * 0.5)
+    local best, bestDist = nil, State.Aim_FOV
+    for _, t in ipairs(CachedTargets) do
+        if not t.isSleeper then
+            local part = t.model:FindFirstChild(State.Aim_TargetPart) or t.root
+            local p, on = Camera:WorldToViewportPoint(part.Position)
+            if on then
+                local d = (Vector2.new(p.X, p.Y) - center).Magnitude
+                if d < bestDist then
+                    bestDist = d
+                    best = { model = t.model, part = part, root = t.root }
+                end
+            end
+        end
+    end
+    return best
+end
+
+local function PredictPos(part, root)
+    if not State.Aim_Predict then return part.Position end
     local dist = (part.Position - Camera.CFrame.Position).Magnitude
-    local t = dist / Config.AIM.BulletSpeed
-    local vel = part.AssemblyLinearVelocity or Vector3.zero
-    local drop = 0.5 * Config.AIM.Gravity * (t * t)
-    return part.Position + vel * t + Vector3.new(0, drop * 0.15, 0)
+    local t = dist / math.max(State.Aim_BulletSpeed, 100)
+    local vel = root.AssemblyLinearVelocity or Vector3.zero
+    return part.Position + vel * t
 end
 
--- Silent Aim Hook (Safe pcall for Delta)
-pcall(function()
-    if hookmetamethod and newcclosure then
-        local oldNamecall
-        oldNamecall = hookmetamethod(game, "__namecall", newcclosure(function(self, ...)
-            local method = getnamecallmethod()
-            local args = {...}
-            if Config.AIM.SilentAim and not checkcaller() and self == Workspace and method == "Raycast" then
-                local target = getClosestTarget()
-                if target and typeof(args[1]) == "Vector3" and typeof(args[2]) == "Vector3" then
-                    local aimPos = predictPosition(target)
-                    args[2] = (aimPos - args[1]).Unit * args[2].Magnitude
-                    return oldNamecall(self, unpack(args))
-                end
-            end
-            return oldNamecall(self, ...)
-        end))
-    end
-end)
-
--- No Recoil / No Spread (getgc scanner)
-task.spawn(function()
-    while task.wait(2) do
-        if (Config.MISC.NoRecoil or Config.MISC.NoSpread) and getgc then
-            pcall(function()
-                for _, v in ipairs(getgc(true)) do
-                    if type(v) == "table" then
-                        if Config.MISC.NoRecoil then
-                            if rawget(v, "Recoil") ~= nil then rawset(v, "Recoil", 0) end
-                            if rawget(v, "recoil") ~= nil then rawset(v, "recoil", 0) end
-                            if rawget(v, "RecoilX") ~= nil then rawset(v, "RecoilX", 0) end
-                            if rawget(v, "RecoilY") ~= nil then rawset(v, "RecoilY", 0) end
-                        end
-                        if Config.MISC.NoSpread then
-                            if rawget(v, "Spread") ~= nil then rawset(v, "Spread", 0) end
-                            if rawget(v, "spread") ~= nil then rawset(v, "spread", 0) end
-                        end
-                    end
-                end
-            end)
-        end
-    end
-end)
-
--- Boost FPS
-local fpsApplied = false
-local function applyBoostFPS()
-    if fpsApplied then return end
-    fpsApplied = true
-    Lighting.GlobalShadows = false
-    pcall(function() settings().Rendering.QualityLevel = Enum.QualityLevel.Level01 end)
-    for _, obj in ipairs(Workspace:GetDescendants()) do
-        if obj:IsA("ParticleEmitter") or obj:IsA("Trail") or obj:IsA("Beam") then
-            obj.Enabled = false
-        elseif obj:IsA("Decal") or obj:IsA("Texture") then
-            obj.Transparency = 1
-        end
-    end
-end
-
--- Freecam State
-local freecamActive = false
-local freecamCF = CFrame.new()
-
--- Auto Heal & Auto Reload
-task.spawn(function()
-    while task.wait(0.35) do
-        local char = LocalPlayer.Character
-        if not char then continue end
-        local hum = char:FindFirstChildOfClass("Humanoid")
-        if Config.MISC.AutoHeal and hum and hum.Health > 0 and hum.Health < Config.MISC.HealThreshold then
-            for _, container in ipairs({ char, LocalPlayer.Backpack }) do
-                for _, item in ipairs(container:GetChildren()) do
-                    if item:IsA("Tool") then
-                        local n = item.Name:lower()
-                        if n:find("bandage") or n:find("medkit") or n:find("syringe") or n:find("heal") then
-                            hum:EquipTool(item)
-                            pcall(function() item:Activate() end)
-                            break
-                        end
-                    end
-                end
+-- Silent Aim hook (namecall)
+local CurrentSilentTarget = nil
+if hookmetamethod then
+    local oldNamecall
+    oldNamecall = hookmetamethod(game, "__namecall", function(self, ...)
+        local method = getnamecallmethod()
+        local args = {...}
+        if State.Aim_Silent and CurrentSilentTarget and not checkcaller() then
+            if method == "Raycast" and self == Workspace then
+                local origin = args[1]
+                local targetPos = PredictPos(CurrentSilentTarget.part, CurrentSilentTarget.root)
+                args[2] = (targetPos - origin).Unit * (args[2].Magnitude)
+                return oldNamecall(self, unpack(args))
+            elseif method == "FindPartOnRayWithIgnoreList" or method == "FindPartOnRay" then
+                local ray = args[1]
+                local targetPos = PredictPos(CurrentSilentTarget.part, CurrentSilentTarget.root)
+                args[1] = Ray.new(ray.Origin, (targetPos - ray.Origin).Unit * ray.Direction.Magnitude)
+                return oldNamecall(self, unpack(args))
             end
         end
-        if Config.MISC.AutoReload then
-            local tool = char:FindFirstChildOfClass("Tool")
-            if tool then
-                local ammo = tool:GetAttribute("Ammo") or (tool:FindFirstChild("Ammo") and tool.Ammo.Value)
-                if type(ammo) == "number" and ammo <= 0 and VirtualInputManager then
-                    pcall(function()
-                        VirtualInputManager:SendKeyEvent(true, Enum.KeyCode.R, false, game)
-                        task.wait(0.05)
-                        VirtualInputManager:SendKeyEvent(false, Enum.KeyCode.R, false, game)
-                    end)
-                end
-            end
-        end
-    end
-
-    -- World ESP: Bots, Sleepers, Loot
-    for _, t in pairs(WorldESPCache) do t.Visible = false end
-    if Config.ESP.Enabled then
-        if Config.ESP.Bots then
-            for _, bot in pairs(WorldTargets.Bots) do
-                local root = bot:FindFirstChild("HumanoidRootPart") or bot.PrimaryPart
-                if root then
-                    local dist = (root.Position - Camera.CFrame.Position).Magnitude
-                    local pos, onScreen = Camera:WorldToViewportPoint(root.Position)
-                    if onScreen and pos.Z > 0.1 and dist <= Config.ESP.MaxDistance then
-                        local t = getWorldText(bot, Config.ESP.BotColor)
-                        if t then
-                            t.Visible = true
-                            t.Text = string.format("[BOT] %s [%dm]", bot.Name, math.floor(dist))
-                            t.Position = Vector2.new(pos.X, pos.Y)
-                        end
-                    end
-                end
-            end
-        end
-        if Config.ESP.Sleepers then
-            for _, slp in pairs(WorldTargets.Sleepers) do
-                local root = slp:FindFirstChild("HumanoidRootPart") or slp.PrimaryPart
-                if root then
-                    local dist = (root.Position - Camera.CFrame.Position).Magnitude
-                    local pos, onScreen = Camera:WorldToViewportPoint(root.Position)
-                    if onScreen and pos.Z > 0.1 and dist <= Config.ESP.MaxDistance then
-                        local t = getWorldText(slp, Config.ESP.SleeperColor)
-                        if t then
-                            t.Visible = true
-                            t.Text = string.format("[SLEEPER] %s [%dm]", slp.Name, math.floor(dist))
-                            t.Position = Vector2.new(pos.X, pos.Y)
-                        end
-                    end
-                end
-            end
-        end
-        if Config.ESP.Loot then
-            for _, item in pairs(WorldTargets.Loot) do
-                if Config.ESP.LootFilters[item.Category] and item.Part and item.Part.Parent then
-                    local dist = (item.Part.Position - Camera.CFrame.Position).Magnitude
-                    local pos, onScreen = Camera:WorldToViewportPoint(item.Part.Position)
-                    if onScreen and pos.Z > 0.1 and dist <= Config.ESP.LootDistance then
-                        local t = getWorldText(item.Model, Config.ESP.LootColor)
-                        if t then
-                            t.Visible = true
-                            t.Text = string.format("[%s] %s [%dm]", item.Category, item.Model.Name, math.floor(dist))
-                            t.Position = Vector2.new(pos.X, pos.Y)
-                        end
-                    end
-                end
-            end
-        end
-    end
+        return oldNamecall(self, ...)
     end)
-end)
+end
 
--- Bullet Tracer
-UserInputService.InputBegan:Connect(function(input, gp)
-    if gp or not Config.MISC.BulletTracer then return end
-    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-        local origin = Camera.CFrame.Position + Camera.CFrame.LookVector * 2
-        local rayParams = RaycastParams.new()
-        rayParams.FilterType = Enum.RaycastFilterType.Exclude
-        rayParams.FilterDescendantsInstances = { LocalPlayer.Character, Camera }
-        local res = Workspace:Raycast(Camera.CFrame.Position, Camera.CFrame.LookVector * 600, rayParams)
-        local hitPos = res and res.Position or (Camera.CFrame.Position + Camera.CFrame.LookVector * 600)
+-- ============================================================================
+-- 6. FREECAM (MOBILE & PC FRIENDLY)
+-- ============================================================================
+local FreecamCF = CFrame.new()
+local FreecamAngles = Vector2.new(0, 0)
+local FreecamTouchLast = nil
 
-        local p = Instance.new("Part")
-        p.Anchored = true
-        p.CanCollide = false
-        p.Material = Enum.Material.Neon
-        p.Color = Config.MISC.TracerColor
-        local dist = (hitPos - origin).Magnitude
-        p.Size = Vector3.new(0.08, 0.08, dist)
-        p.CFrame = CFrame.lookAt(origin, hitPos) * CFrame.new(0, 0, -dist / 2)
-        p.Parent = Workspace
-        task.delay(0.25, function() p:Destroy() end)
+local function ToggleFreecam(on)
+    local char = LocalPlayer.Character
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
+    local root = char and char:FindFirstChild("HumanoidRootPart")
+    if on then
+        FreecamCF = Camera.CFrame
+        local _, y, x = FreecamCF:ToEulerAnglesYXZ()
+        FreecamAngles = Vector2.new(y, x)
+        if root then root.Anchored = true end
+        Camera.CameraType = Enum.CameraType.Scriptable
+    else
+        if root then root.Anchored = false end
+        Camera.CameraType = Enum.CameraType.Custom
+    end
+end
+
+Bind(UserInputService.TouchMoved, function(touch)
+    if not State.Misc_Freecam then return end
+    if touch.Position.X > Camera.ViewportSize.X * 0.45 then
+        local delta = touch.Delta
+        FreecamAngles = FreecamAngles - Vector2.new(delta.Y * 0.004, delta.X * 0.004)
     end
 end)
 
--- Chams Updater
-local function applyChamsToModel(model, enabled, color, material, transparency)
-    if not model then return end
-    for _, part in ipairs(model:GetDescendants()) do
-        if part:IsA("BasePart") then
-            if enabled then
-                part.Color = color
-                if material then part.Material = material end
-                if transparency then part.Transparency = transparency end
+-- ============================================================================
+-- 7. CHAMS (ENEMY / HANDS / WEAPON)
+-- ============================================================================
+local function ApplyHighlight(model, key, enabled, color)
+    local h = model:FindFirstChild("OcelChams_" .. key)
+    if enabled then
+        if not h then
+            h = Instance.new("Highlight")
+            h.Name = "OcelChams_" .. key
+            h.FillTransparency = 0.55
+            h.OutlineTransparency = 0.1
+            h.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+            h.Parent = model
+        end
+        h.FillColor = color
+        h.OutlineColor = color
+    elseif h then
+        h:Destroy()
+    end
+end
+
+local function UpdateChams()
+    for _, t in ipairs(CachedTargets) do
+        ApplyHighlight(t.model, "Enemy", State.Chams_Enemy, State.Chams_EnemyColor)
+    end
+    local char = LocalPlayer.Character
+    if char then
+        for _, p in ipairs(char:GetChildren()) do
+            if p:IsA("BasePart") and p.Name:lower():find("arm") or p.Name:lower():find("hand") then
+                if State.Chams_Hands then
+                    p.Color = State.Chams_HandsColor
+                    p.Material = State.Chams_HandsMat
+                end
+            elseif p:IsA("Tool") then
+                ApplyHighlight(p, "Weapon", State.Chams_Weapon, State.Chams_WeaponColor)
             end
         end
     end
 end
 
--- Main Render Loop
-local WorldESPCache = {}
-local function getWorldText(key, color)
-    if not hasDrawing then return nil end
-    if not WorldESPCache[key] then
-        local t = Drawing.new("Text")
-        t.Size = 13
-        t.Center = true
-        t.Outline = true
-        t.Color = color
-        t.Visible = false
-        WorldESPCache[key] = t
+-- ============================================================================
+-- 8. MISC: FULLBRIGHT / FOG / BOOST FPS / AUTO HEAL / AUTO RELOAD
+-- ============================================================================
+local function ApplyBoostFPS()
+    Lighting.GlobalShadows = false
+    Lighting.FogEnd = 9e9
+    for _, v in ipairs(Workspace:GetDescendants()) do
+        if v:IsA("ParticleEmitter") or v:IsA("Trail") or v:IsA("Smoke") or v:IsA("Fire") or v:IsA("Sparkles") then
+            v.Enabled = false
+        elseif v:IsA("BasePart") and v.Material ~= Enum.Material.SmoothPlastic then
+            v.Material = Enum.Material.SmoothPlastic
+            v.Reflectance = 0
+        end
     end
-    return WorldESPCache[key]
 end
 
-RunService.RenderStepped:Connect(function()
-    Camera = Workspace.CurrentCamera
-    if not Camera then return end
-    pcall(function()
+-- ============================================================================
+-- 9. POPULATE UI TABS
+-- ============================================================================
+AddToggle(pESP, "ESP Enabled", "ESP_Enabled")
+AddToggle(pESP, "Boxes", "ESP_Boxes")
+AddToggle(pESP, "Skeleton", "ESP_Skeleton")
+AddToggle(pESP, "Names", "ESP_Names")
+AddToggle(pESP, "Health Bar", "ESP_Health")
+AddToggle(pESP, "Weapon", "ESP_Weapon")
+AddToggle(pESP, "Armor", "ESP_Armor")
+AddToggle(pESP, "Distance", "ESP_Distance")
+AddSlider(pESP, "Player Max Dist", "ESP_MaxDist", 100, 1500, 50)
+AddToggle(pESP, "Bots ESP", "ESP_Bots")
+AddToggle(pESP, "Sleepers ESP", "ESP_Sleepers")
+AddToggle(pESP, "Loot ESP", "ESP_Loot")
+AddToggle(pESP, "Airdrops ESP", "ESP_Airdrops")
+AddSlider(pESP, "Loot Max Dist", "ESP_LootDist", 50, 800, 25)
+
+AddToggle(pAIM, "Aimbot", "Aim_Enabled")
+AddToggle(pAIM, "Silent Aim", "Aim_Silent")
+AddToggle(pAIM, "Prediction", "Aim_Predict")
+AddToggle(pAIM, "Triggerbot", "Aim_Triggerbot")
+AddToggle(pAIM, "Show FOV", "Aim_ShowFOV")
+AddSlider(pAIM, "FOV Radius", "Aim_FOV", 30, 400, 10)
+AddSlider(pAIM, "Smoothness", "Aim_Smooth", 0.05, 1, 0.05)
+AddCycle(pAIM, "Target Part", {"Head", "UpperTorso", "HumanoidRootPart"}, function() return State.Aim_TargetPart end, function(v) State.Aim_TargetPart = v end)
+
+AddToggle(pMISC, "No Recoil", "Misc_NoRecoil")
+AddToggle(pMISC, "No Spread", "Misc_NoSpread")
+AddToggle(pMISC, "Fullbright", "Misc_Fullbright")
+AddToggle(pMISC, "Custom Fog", "Misc_CustomFog")
+AddSlider(pMISC, "Fog End", "Misc_FogEnd", 50, 2000, 50)
+AddToggle(pMISC, "Boost FPS", "Misc_BoostFPS", function(on) if on then ApplyBoostFPS() end end)
+AddToggle(pMISC, "Custom FOV", "Misc_CustomFOV")
+AddSlider(pMISC, "FOV Value", "Misc_FOVValue", 50, 120, 1)
+AddToggle(pMISC, "Freecam", "Misc_Freecam", ToggleFreecam)
+AddSlider(pMISC, "Freecam Speed", "Misc_FreecamSpeed", 0.2, 5, 0.2)
+AddToggle(pMISC, "Bullet Tracer", "Misc_BulletTracer")
+AddToggle(pMISC, "Auto Heal", "Misc_AutoHeal")
+AddToggle(pMISC, "Auto Reload", "Misc_AutoReload")
+
+AddToggle(pCHAMS, "Enemy Chams", "Chams_Enemy")
+AddToggle(pCHAMS, "Hands Chams", "Chams_Hands")
+AddToggle(pCHAMS, "Weapon Chams", "Chams_Weapon")
+AddCycle(pCHAMS, "Hands Material", {Enum.Material.ForceField, Enum.Material.Neon, Enum.Material.SmoothPlastic}, function() return State.Chams_HandsMat.Name end, function(v) State.Chams_HandsMat = v end)
+
+CreateFloatingButton("Aim", "AIM", "Aim_Enabled", UDim2.new(1, -96, 0.35, 0))
+CreateFloatingButton("Silent", "SILENT", "Aim_Silent", UDim2.new(1, -96, 0.45, 0))
+CreateFloatingButton("Freecam", "FREE", "Misc_Freecam", UDim2.new(1, -96, 0.55, 0), ToggleFreecam)
+CreateFloatingButton("Trigger", "TRIG", "Aim_Triggerbot", UDim2.new(1, -96, 0.65, 0))
+
+AddToggle(pBINDS, "Float: Aimbot", "Float_Aim", function(v) FloatingButtons.Aim.Visible = v end)
+AddToggle(pBINDS, "Float: Silent Aim", "Float_Silent", function(v) FloatingButtons.Silent.Visible = v end)
+AddToggle(pBINDS, "Float: Freecam", "Float_Freecam", function(v) FloatingButtons.Freecam.Visible = v end)
+AddToggle(pBINDS, "Float: Triggerbot", "Float_Trigger", function(v) FloatingButtons.Trigger.Visible = v end)
+
+-- ============================================================================
+-- 10. MAIN LOOPS (THROTTLED CACHE + RENDERSTEPPED)
+-- ============================================================================
+local lastCache = 0
+Bind(RunService.RenderStepped, function(dt)
+    local now = os.clock()
+    if now - lastCache >= 0.35 then
+        lastCache = now
+        RefreshCache()
+        UpdateChams()
+    end
+
+    UpdateESP()
+
     -- FOV Circle
-    if FOVCircle then
-        FOVCircle.Visible = Config.AIM.ShowFOV and (Config.AIM.Aimbot or Config.AIM.SilentAim)
-        FOVCircle.Radius = Config.AIM.FOV
-        FOVCircle.Position = Vector2.new(Camera.ViewportSize.X / 2, Camera.ViewportSize.Y / 2)
+    FOVCircle.Visible = State.Aim_ShowFOV and (State.Aim_Enabled or State.Aim_Silent)
+    if FOVCircle.Visible then
+        FOVCircle.Position = Vector2.new(Camera.ViewportSize.X * 0.5, Camera.ViewportSize.Y * 0.5)
+        FOVCircle.Radius = State.Aim_FOV
+    end
+
+    -- Aimbot & Silent Target
+    local tgt = (State.Aim_Enabled or State.Aim_Silent) and GetClosestTarget() or nil
+    CurrentSilentTarget = tgt
+    if State.Aim_Enabled and tgt then
+        local aimPos = PredictPos(tgt.part, tgt.root)
+        local goal = CFrame.lookAt(Camera.CFrame.Position, aimPos)
+        Camera.CFrame = Camera.CFrame:Lerp(goal, State.Aim_Smooth)
     end
 
     -- Custom FOV
-    if Config.MISC.CustomFOV then
-        Camera.FieldOfView = Config.MISC.FOVValue
+    if State.Misc_CustomFOV and not State.Misc_Freecam then
+        Camera.FieldOfView = State.Misc_FOVValue
     end
 
     -- Fullbright & Fog
-    if Config.MISC.Fullbright then
+    if State.Misc_Fullbright then
+        Lighting.Ambient = State.Misc_FullbrightColor
+        Lighting.OutdoorAmbient = State.Misc_FullbrightColor
         Lighting.Brightness = 2
-        Lighting.ClockTime = 14
-        Lighting.GlobalShadows = false
-        Lighting.Ambient = Config.MISC.FullbrightColor
-        Lighting.OutdoorAmbient = Config.MISC.FullbrightColor
     end
-    if Config.MISC.CustomFog then
-        Lighting.FogEnd = Config.MISC.FogEnd
-        Lighting.FogColor = Config.MISC.FogColor
-    end
-    if Config.MISC.BoostFPS then
-        applyBoostFPS()
+    if State.Misc_CustomFog then
+        Lighting.FogColor = State.Misc_FogColor
+        Lighting.FogEnd = State.Misc_FogEnd
     end
 
-    -- Freecam
-    if Config.MISC.Freecam then
-        if not freecamActive then
-            freecamActive = true
-            freecamCF = Camera.CFrame
-            Camera.CameraType = Enum.CameraType.Scriptable
-            if LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart") then
-                LocalPlayer.Character.HumanoidRootPart.Anchored = true
-            end
-        end
+    -- Freecam movement
+    if State.Misc_Freecam then
+        local rot = CFrame.Angles(0, FreecamAngles.Y, 0) * CFrame.Angles(FreecamAngles.X, 0, 0)
         local move = Vector3.zero
-        local hum = LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
-        if hum and hum.MoveDirection.Magnitude > 0 then
-            move = move + Camera.CFrame.LookVector * Config.MISC.FreecamSpeed
+        if UserInputService:IsKeyDown(Enum.KeyCode.W) then move += rot.LookVector end
+        if UserInputService:IsKeyDown(Enum.KeyCode.S) then move -= rot.LookVector end
+        if UserInputService:IsKeyDown(Enum.KeyCode.A) then move -= rot.RightVector end
+        if UserInputService:IsKeyDown(Enum.KeyCode.D) then move += rot.RightVector end
+        local char = LocalPlayer.Character
+        local hum = char and char:FindFirstChildOfClass("Humanoid")
+        if hum and hum.MoveDirection.Magnitude > 0.05 then
+            move += rot.LookVector * (-hum.MoveDirection.Z) + rot.RightVector * hum.MoveDirection.X
         end
-        if UserInputService:IsKeyDown(Enum.KeyCode.W) then move = move + Camera.CFrame.LookVector * Config.MISC.FreecamSpeed end
-        if UserInputService:IsKeyDown(Enum.KeyCode.S) then move = move - Camera.CFrame.LookVector * Config.MISC.FreecamSpeed end
-        if UserInputService:IsKeyDown(Enum.KeyCode.D) then move = move + Camera.CFrame.RightVector * Config.MISC.FreecamSpeed end
-        if UserInputService:IsKeyDown(Enum.KeyCode.A) then move = move - Camera.CFrame.RightVector * Config.MISC.FreecamSpeed end
-        if UserInputService:IsKeyDown(Enum.KeyCode.Space) then move = move + Vector3.new(0, Config.MISC.FreecamSpeed, 0) end
-        if UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) then move = move - Vector3.new(0, Config.MISC.FreecamSpeed, 0) end
-        freecamCF = CFrame.new(freecamCF.Position + move) * Camera.CFrame.Rotation
-        Camera.CFrame = freecamCF
-    elseif freecamActive then
-        freecamActive = false
-        Camera.CameraType = Enum.CameraType.Custom
-        if LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart") then
-            LocalPlayer.Character.HumanoidRootPart.Anchored = false
-        end
+        FreecamCF = CFrame.new(FreecamCF.Position + move * State.Misc_FreecamSpeed) * rot
+        Camera.CFrame = FreecamCF
     end
-
-    -- Aimbot
-    if Config.AIM.Aimbot then
-        local target = getClosestTarget()
-        if target then
-            local aimPos = predictPosition(target)
-            local targetCF = CFrame.lookAt(Camera.CFrame.Position, aimPos)
-            Camera.CFrame = Camera.CFrame:Lerp(targetCF, Config.AIM.Smoothness)
-        end
-    end
-
-    -- TriggerBot
-    if Config.AIM.TriggerBot then
-        local rayParams = RaycastParams.new()
-        rayParams.FilterType = Enum.RaycastFilterType.Exclude
-        rayParams.FilterDescendantsInstances = { LocalPlayer.Character, Camera }
-        local res = Workspace:Raycast(Camera.CFrame.Position, Camera.CFrame.LookVector * 500, rayParams)
-        if res and res.Instance then
-            local model = res.Instance:FindFirstAncestorOfClass("Model")
-            local plr = model and Players:GetPlayerFromCharacter(model)
-            if plr and plr ~= LocalPlayer and (not Config.AIM.TeamCheck or plr.Team ~= LocalPlayer.Team) then
-                if mouse1click then pcall(mouse1click) end
-            end
-        end
-    end
-
-    -- Viewmodel Chams (Arms & Weapon)
-    if Config.CHAMS.Arms or Config.CHAMS.Weapon then
-        local vm = Camera:FindFirstChild("Viewmodel") or Camera:FindFirstChildWhichIsA("Model")
-        if vm then
-            for _, child in ipairs(vm:GetChildren()) do
-                local n = child.Name:lower()
-                if Config.CHAMS.Arms and (n:find("arm") or n:find("hand")) then
-                    applyChamsToModel(child, true, Config.CHAMS.ArmsColor, Config.CHAMS.ArmsMaterial)
-                elseif Config.CHAMS.Weapon and not (n:find("arm") or n:find("hand")) then
-                    applyChamsToModel(child, true, Config.CHAMS.WeaponColor, Config.CHAMS.WeaponMaterial)
-                end
-            end
-        end
-    end
-
-    -- Player ESP & Enemy Chams
-    for _, plr in ipairs(Players:GetPlayers()) do
-        if plr == LocalPlayer then continue end
-        local char = plr.Character
-        local esp = ESPCache[plr]
-        if not esp and hasDrawing then
-            esp = createESPObject()
-            ESPCache[plr] = esp
-        end
-
-        if not char or not Config.ESP.Enabled or (Config.ESP.TeamCheck and plr.Team == LocalPlayer.Team) then
-            hideESP(esp)
-            if char then updateIconBillboard(char, false, "") end
-            continue
-        end
-
-        local hum = char:FindFirstChildOfClass("Humanoid")
-        local root = char:FindFirstChild("HumanoidRootPart")
-        if not hum or not root or hum.Health <= 0 then
-            hideESP(esp)
-            updateIconBillboard(char, false, "")
-            continue
-        end
-
-        -- Enemy Chams
-        local hl = char:FindFirstChild("OcelCham")
-        if Config.CHAMS.Enemies then
-            if not hl then
-                hl = Instance.new("Highlight", char)
-                hl.Name = "OcelCham"
-            end
-            hl.FillColor = Config.CHAMS.EnemyColor
-            hl.OutlineColor = Color3.fromRGB(255, 255, 255)
-            hl.FillTransparency = Config.CHAMS.EnemyTransparency
-        elseif hl then
-            hl:Destroy()
-        end
-
-        local dist = (root.Position - Camera.CFrame.Position).Magnitude
-        local pos, onScreen = Camera:WorldToViewportPoint(root.Position)
-        if not onScreen or pos.Z <= 0.1 or dist > Config.ESP.MaxDistance then
-            hideESP(esp)
-            updateIconBillboard(char, false, "")
-            continue
-        end
-
-        local h = math.clamp(2200 / pos.Z, 18, 220)
-        local w = h * 0.6
-        local x, y = pos.X - w / 2, pos.Y - h / 2
-
-        if esp then
-            esp.Box.Visible = Config.ESP.Boxes
-            esp.Box.Size = Vector2.new(w, h)
-            esp.Box.Position = Vector2.new(x, y)
-            esp.Box.Color = Config.ESP.PlayerColor
-
-            esp.Name.Visible = Config.ESP.Names
-            esp.Name.Text = string.format("%s [%dm]", plr.Name, math.floor(dist))
-            esp.Name.Position = Vector2.new(pos.X, y - 16)
-            esp.Name.Color = Config.ESP.PlayerColor
-
-            local weap, armor, iconId = getEquipmentInfo(char)
-            esp.Info.Visible = Config.ESP.Weapon
-            esp.Info.Text = string.format("%s | %s", weap, armor)
-            esp.Info.Position = Vector2.new(pos.X, y + h + 2)
-            esp.Info.Color = Color3.fromRGB(200, 200, 200)
-            updateIconBillboard(char, Config.ESP.Icons, iconId)
-
-            local hpFrac = math.clamp(hum.Health / hum.MaxHealth, 0, 1)
-            esp.HPBack.Visible = Config.ESP.HP
-            esp.HPBack.From = Vector2.new(x - 5, y)
-            esp.HPBack.To = Vector2.new(x - 5, y + h)
-            esp.HPBar.Visible = Config.ESP.HP
-            esp.HPBar.From = Vector2.new(x - 5, y + h)
-            esp.HPBar.To = Vector2.new(x - 5, y + h - (h * hpFrac))
-            esp.HPBar.Color = Color3.fromRGB(255 * (1 - hpFrac), 255 * hpFrac, 80)
-
-            -- Skeleton
-            for i, pair in ipairs(R15Pairs) do
-                local line = esp.Skeleton[i]
-                if Config.ESP.Skeleton then
-                    local p1 = char:FindFirstChild(pair[1])
-                    local p2 = char:FindFirstChild(pair[2])
-                    if p1 and p2 then
-                        local v1, on1 = Camera:WorldToViewportPoint(p1.Position)
-                        local v2, on2 = Camera:WorldToViewportPoint(p2.Position)
-                        if on1 and on2 then
-                            line.Visible = true
-                            line.From = Vector2.new(v1.X, v1.Y)
-                            line.To = Vector2.new(v2.X, v2.Y)
-                            line.Color = Config.ESP.PlayerColor
-                        else
-                            line.Visible = false
-                        end
-                    else
-                        line.Visible = false
-                    end
-                else
-                    line.Visible = false
-                end
-            end
-        end
-    end
-
-    -- World ESP: Bots, Sleepers, Loot
-    for _, t in pairs(WorldESPCache) do t.Visible = false end
-    if Config.ESP.Enabled then
-        if Config.ESP.Bots then
-            for _, bot in pairs(WorldTargets.Bots) do
-                local root = bot:FindFirstChild("HumanoidRootPart") or bot.PrimaryPart
-                if root then
-                    local dist = (root.Position - Camera.CFrame.Position).Magnitude
-                    local pos, onScreen = Camera:WorldToViewportPoint(root.Position)
-                    if onScreen and pos.Z > 0.1 and dist <= Config.ESP.MaxDistance then
-                        local t = getWorldText(bot, Config.ESP.BotColor)
-                        if t then
-                            t.Visible = true
-                            t.Text = string.format("[BOT] %s [%dm]", bot.Name, math.floor(dist))
-                            t.Position = Vector2.new(pos.X, pos.Y)
-                        end
-                    end
-                end
-            end
-        end
-        if Config.ESP.Sleepers then
-            for _, slp in pairs(WorldTargets.Sleepers) do
-                local root = slp:FindFirstChild("HumanoidRootPart") or slp.PrimaryPart
-                if root then
-                    local dist = (root.Position - Camera.CFrame.Position).Magnitude
-                    local pos, onScreen = Camera:WorldToViewportPoint(root.Position)
-                    if onScreen and pos.Z > 0.1 and dist <= Config.ESP.MaxDistance then
-                        local t = getWorldText(slp, Config.ESP.SleeperColor)
-                        if t then
-                            t.Visible = true
-                            t.Text = string.format("[SLEEPER] %s [%dm]", slp.Name, math.floor(dist))
-                            t.Position = Vector2.new(pos.X, pos.Y)
-                        end
-                    end
-                end
-            end
-        end
-        if Config.ESP.Loot then
-            for _, item in pairs(WorldTargets.Loot) do
-                if Config.ESP.LootFilters[item.Category] and item.Part and item.Part.Parent then
-                    local dist = (item.Part.Position - Camera.CFrame.Position).Magnitude
-                    local pos, onScreen = Camera:WorldToViewportPoint(item.Part.Position)
-                    if onScreen and pos.Z > 0.1 and dist <= Config.ESP.LootDistance then
-                        local t = getWorldText(item.Model, Config.ESP.LootColor)
-                        if t then
-                            t.Visible = true
-                            t.Text = string.format("[%s] %s [%dm]", item.Category, item.Model.Name, math.floor(dist))
-                            t.Position = Vector2.new(pos.X, pos.Y)
-                        end
-                    end
-                end
-            end
-        end
-    end
-    end)
 end)
+
+getgenv().OcelHubDestroy = function()
+    for _, c in ipairs(Connections) do pcall(function() c:Disconnect() end) end
+    for _, e in pairs(ESPPool) do HideESP(e) end
+    for _, l in pairs(LootLabels) do l.Visible = false end
+    FOVCircle.Visible = false
+    pcall(function() ScreenGui:Destroy() end)
+    getgenv().OcelHubLoaded = false
+end
