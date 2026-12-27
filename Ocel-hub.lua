@@ -29,6 +29,7 @@ local State = {
         Armor = true,
         Icons = true,
         Bots = true,
+        Sleepers = true,
         Loot = false,
         Airdrops = true,
         MaxDistance = 1200,
@@ -108,11 +109,15 @@ local Theme = {
 
 local ColorPresets = {
     Color3.fromRGB(255, 255, 255),
-    Color3.fromRGB(200, 200, 200),
-    Color3.fromRGB(255, 90, 90),
-    Color3.fromRGB(90, 255, 140),
-    Color3.fromRGB(90, 180, 255),
-    Color3.fromRGB(255, 210, 90),
+    Color3.fromRGB(160, 160, 160),
+    Color3.fromRGB(255, 70, 70),
+    Color3.fromRGB(255, 150, 50),
+    Color3.fromRGB(255, 225, 70),
+    Color3.fromRGB(80, 255, 120),
+    Color3.fromRGB(70, 220, 255),
+    Color3.fromRGB(80, 130, 255),
+    Color3.fromRGB(180, 90, 255),
+    Color3.fromRGB(255, 100, 200),
 }
 
 local MaterialPresets = {
@@ -468,6 +473,59 @@ local function addCycler(parent, label, list, getFn, setFn, fmtFn)
     end)
 end
 
+local function addColorPicker(parent, label, getFn, setFn)
+    local box = Instance.new("Frame")
+    box.Size = UDim2.new(1, 0, 0, 58)
+    box.BackgroundColor3 = Theme.Element
+    box.Parent = parent
+    makeCorner(box, 6)
+
+    local lbl = Instance.new("TextLabel")
+    lbl.Size = UDim2.new(1, -44, 0, 22)
+    lbl.Position = UDim2.new(0, 10, 0, 2)
+    lbl.BackgroundTransparency = 1
+    lbl.Text = label
+    lbl.Font = Enum.Font.Gotham
+    lbl.TextSize = 12
+    lbl.TextColor3 = Theme.Text
+    lbl.TextXAlignment = Enum.TextXAlignment.Left
+    lbl.Parent = box
+
+    local preview = Instance.new("Frame")
+    preview.Size = UDim2.new(0, 22, 0, 14)
+    preview.Position = UDim2.new(1, -32, 0, 6)
+    preview.BackgroundColor3 = getFn()
+    preview.Parent = box
+    makeCorner(preview, 4)
+    makeStroke(preview, Theme.Border, 1)
+
+    local grid = Instance.new("Frame")
+    grid.Size = UDim2.new(1, -16, 0, 24)
+    grid.Position = UDim2.new(0, 8, 0, 28)
+    grid.BackgroundTransparency = 1
+    grid.Parent = box
+
+    local gl = Instance.new("UIListLayout")
+    gl.FillDirection = Enum.FillDirection.Horizontal
+    gl.Padding = UDim.new(0, 5)
+    gl.Parent = grid
+
+    for _, col in ipairs(ColorPresets) do
+        local sw = Instance.new("TextButton")
+        sw.Size = UDim2.new(0, 22, 0, 22)
+        sw.BackgroundColor3 = col
+        sw.Text = ""
+        sw.AutoButtonColor = false
+        sw.Parent = grid
+        makeCorner(sw, 4)
+        makeStroke(sw, Theme.Border, 1)
+        sw.MouseButton1Click:Connect(function()
+            setFn(col)
+            preview.BackgroundColor3 = col
+        end)
+    end
+end
+
 -- ============================================================================
 -- EXTERNAL QUICK BUTTONS (OUTSIDE MENU)
 -- ============================================================================
@@ -521,6 +579,7 @@ addToggle(TabESP, "Health Bar", function() return State.ESP.Health end, function
 addToggle(TabESP, "Weapon + Armor Text", function() return State.ESP.Weapon end, function(v) State.ESP.Weapon = v; State.ESP.Armor = v end)
 addToggle(TabESP, "Weapon & Armor Icons", function() return State.ESP.Icons end, function(v) State.ESP.Icons = v end)
 addToggle(TabESP, "Bots ESP", function() return State.ESP.Bots end, function(v) State.ESP.Bots = v end)
+addToggle(TabESP, "Sleepers ESP", function() return State.ESP.Sleepers end, function(v) State.ESP.Sleepers = v end)
 addToggle(TabESP, "Loot Boxes", function() return State.ESP.Loot end, function(v) State.ESP.Loot = v end)
 addToggle(TabESP, "Airdrops", function() return State.ESP.Airdrops end, function(v) State.ESP.Airdrops = v end)
 addToggle(TabESP, "Filter: Military", function() return State.ESP.LootFilter.Military end, function(v) State.ESP.LootFilter.Military = v end)
@@ -543,9 +602,9 @@ addToggle(TabAim, "Quick Btn: TriggerBot", function() return State.QuickButtons.
 addToggle(TabMisc, "No Recoil", function() return State.Misc.NoRecoil end, function(v) State.Misc.NoRecoil = v end)
 addToggle(TabMisc, "No Spread", function() return State.Misc.NoSpread end, function(v) State.Misc.NoSpread = v end)
 addToggle(TabMisc, "Fullbright", function() return State.Misc.Fullbright end, function(v) State.Misc.Fullbright = v end)
-addCycler(TabMisc, "Fullbright Color", ColorPresets, function() return State.Misc.FullbrightColor end, function(v) State.Misc.FullbrightColor = v end, function(c) return string.format("%d,%d,%d", c.R*255, c.G*255, c.B*255) end)
+addColorPicker(TabMisc, "Fullbright Color", function() return State.Misc.FullbrightColor end, function(v) State.Misc.FullbrightColor = v end)
 addToggle(TabMisc, "Custom Fog", function() return State.Misc.CustomFog end, function(v) State.Misc.CustomFog = v end)
-addCycler(TabMisc, "Fog Color", ColorPresets, function() return State.Misc.FogColor end, function(v) State.Misc.FogColor = v end, function(c) return string.format("%d,%d,%d", c.R*255, c.G*255, c.B*255) end)
+addColorPicker(TabMisc, "Fog Color", function() return State.Misc.FogColor end, function(v) State.Misc.FogColor = v end)
 addStepper(TabMisc, "Fog End", 100, 3000, 100, function() return State.Misc.FogEnd end, function(v) State.Misc.FogEnd = v end)
 addToggle(TabMisc, "Boost FPS", function() return State.Misc.BoostFPS end, function(v) State.Misc.BoostFPS = v end)
 addToggle(TabMisc, "Custom FOV", function() return State.Misc.CustomFOV end, function(v) State.Misc.CustomFOV = v end)
@@ -558,13 +617,13 @@ addToggle(TabMisc, "Auto Reload", function() return State.Misc.AutoReload end, f
 
 -- CHAMS TAB
 addToggle(TabChams, "Enemy Chams", function() return State.Chams.Enemies end, function(v) State.Chams.Enemies = v end)
-addCycler(TabChams, "Enemy Color", ColorPresets, function() return State.Chams.EnemyColor end, function(v) State.Chams.EnemyColor = v end, function(c) return string.format("%d,%d,%d", c.R*255, c.G*255, c.B*255) end)
+addColorPicker(TabChams, "Enemy Color", function() return State.Chams.EnemyColor end, function(v) State.Chams.EnemyColor = v end)
 addCycler(TabChams, "Enemy Material", MaterialPresets, function() return State.Chams.EnemyMaterial end, function(v) State.Chams.EnemyMaterial = v end, function(m) return m.Name end)
 addToggle(TabChams, "Hands Chams", function() return State.Chams.Hands end, function(v) State.Chams.Hands = v end)
-addCycler(TabChams, "Hands Color", ColorPresets, function() return State.Chams.HandsColor end, function(v) State.Chams.HandsColor = v end, function(c) return string.format("%d,%d,%d", c.R*255, c.G*255, c.B*255) end)
+addColorPicker(TabChams, "Hands Color", function() return State.Chams.HandsColor end, function(v) State.Chams.HandsColor = v end)
 addCycler(TabChams, "Hands Material", MaterialPresets, function() return State.Chams.HandsMaterial end, function(v) State.Chams.HandsMaterial = v end, function(m) return m.Name end)
 addToggle(TabChams, "Weapon Chams", function() return State.Chams.Weapon end, function(v) State.Chams.Weapon = v end)
-addCycler(TabChams, "Weapon Color", ColorPresets, function() return State.Chams.WeaponColor end, function(v) State.Chams.WeaponColor = v end, function(c) return string.format("%d,%d,%d", c.R*255, c.G*255, c.B*255) end)
+addColorPicker(TabChams, "Weapon Color", function() return State.Chams.WeaponColor end, function(v) State.Chams.WeaponColor = v end)
 addCycler(TabChams, "Weapon Material", MaterialPresets, function() return State.Chams.WeaponMaterial end, function(v) State.Chams.WeaponMaterial = v end, function(m) return m.Name end)
 
 -- ============================================================================
@@ -595,7 +654,26 @@ else
     makeStroke(FOVFrame, Theme.Accent, 1)
 end
 
--- 2. Target Finder (Players + Bots)
+-- 2. Target Finder (Players + Cached Bots/Sleepers — no per-frame GetDescendants)
+local CachedNPCs = {}
+local LastNPCScan = 0
+local function refreshNPCCache()
+    local now = os.clock()
+    if now - LastNPCScan < 1.5 then return end
+    LastNPCScan = now
+    table.clear(CachedNPCs)
+    for _, obj in ipairs(Workspace:GetChildren()) do
+        if obj:IsA("Model") and not Players:GetPlayerFromCharacter(obj) then
+            local hum = obj:FindFirstChildOfClass("Humanoid")
+            local hrp = obj:FindFirstChild("HumanoidRootPart") or obj:FindFirstChild("Torso")
+            if hum and hrp and hum.Health > 0 then
+                local isSleeper = obj:GetAttribute("Sleeper") or obj.Name:lower():find("sleeper") ~= nil
+                table.insert(CachedNPCs, { model = obj, name = isSleeper and ("[SLEEPER] " .. obj.Name) or obj.Name, isBot = not isSleeper, isSleeper = isSleeper, hum = hum })
+            end
+        end
+    end
+end
+
 local function getValidTargets()
     local targets = {}
     for _, plr in ipairs(Players:GetPlayers()) do
@@ -606,13 +684,12 @@ local function getValidTargets()
             end
         end
     end
-    if State.ESP.Bots then
-        for _, obj in ipairs(Workspace:GetDescendants()) do
-            if obj:IsA("Model") and not Players:GetPlayerFromCharacter(obj) then
-                local hum = obj:FindFirstChildOfClass("Humanoid")
-                local hrp = obj:FindFirstChild("HumanoidRootPart") or obj:FindFirstChild("Torso")
-                if hum and hrp and hum.Health > 0 then
-                    table.insert(targets, { model = obj, name = obj.Name, isBot = true, hum = hum })
+    if State.ESP.Bots or State.ESP.Sleepers then
+        refreshNPCCache()
+        for _, npc in ipairs(CachedNPCs) do
+            if npc.model.Parent and npc.hum.Health > 0 then
+                if (npc.isSleeper and State.ESP.Sleepers) or (npc.isBot and State.ESP.Bots) then
+                    table.insert(targets, npc)
                 end
             end
         end
@@ -823,8 +900,11 @@ RunService.RenderStepped:Connect(function(dt)
     applyFPSBoost()
     stepFreeCam(dt)
 
-    -- ESP & Chams
-    updateESP()
+    -- ESP & Chams (throttled 20 Hz to prevent 1 FPS)
+    if os.clock() - (LastESPUpdate or 0) >= 0.05 then
+        LastESPUpdate = os.clock()
+        updateESP()
+    end
     for _, t in ipairs(getValidTargets()) do
         applyHighlight(t.model, "OcelEnemyCham", State.Chams.EnemyColor, State.Chams.EnemyMaterial, State.Chams.Enemies)
     end
